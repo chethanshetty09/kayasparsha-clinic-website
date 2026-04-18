@@ -1,0 +1,1097 @@
+/**
+ * Kayasprasha Clinic - React Components
+ * All major components in one file for easy reference
+ */
+
+import React, { useState, useEffect } from 'react';
+
+// API Helper
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+
+const getAuthHeader = () => {
+  const token = localStorage.getItem('token');
+  return {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${token}`
+  };
+};
+
+// ==================== LOGIN COMPONENT ====================
+export function Login({ onLogin }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        onLogin(data.token, data.user);
+      } else {
+        setError(data.message || 'Login failed');
+      }
+    } catch (err) {
+      setError('Network error. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-container">
+      <div className="login-card">
+        <h1>🌿 Kayasprasha Clinic</h1>
+        <h2>AI SaaS Management System</h2>
+
+        <form onSubmit={handleLogin}>
+          <div className="form-group">
+            <label>Email:</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              placeholder="your@email.com"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Password:</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              placeholder="Enter password"
+            />
+          </div>
+
+          {error && <div className="error-message">{error}</div>}
+
+          <button type="submit" disabled={loading} className="btn btn-primary">
+            {loading ? 'Logging in...' : 'Login'}
+          </button>
+        </form>
+
+        <div className="login-demo">
+          <p><strong>Demo Credentials:</strong></p>
+          <p>Admin: admin@kayasprasha.com / admin123</p>
+          <p>Doctor: doctor@clinic.com / password</p>
+          <p>Receptionist: reception@clinic.com / password</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ==================== NAVBAR COMPONENT ====================
+export function Navbar({ user, onLogout, setCurrentPage }) {
+  return (
+    <nav className="navbar">
+      <div className="navbar-brand">
+        <h1>🌿 Kayasprasha Clinic</h1>
+      </div>
+
+      <div className="navbar-menu">
+        <button onClick={() => setCurrentPage('dashboard')} className="nav-btn">Dashboard</button>
+
+        {(user.role === 'receptionist' || user.role === 'admin') && (
+          <button onClick={() => setCurrentPage('register-patient')} className="nav-btn">Register Patient</button>
+        )}
+
+        {(user.role === 'doctor' || user.role === 'admin') && (
+          <>
+            <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">Medical Form</button>
+            <button onClick={() => setCurrentPage('prescriptions')} className="nav-btn">Prescriptions</button>
+          </>
+        )}
+
+        {(user.role === 'receptionist' || user.role === 'admin') && (
+          <button onClick={() => setCurrentPage('invoices')} className="nav-btn">Invoices</button>
+        )}
+
+        {user.role === 'admin' && (
+          <>
+            <button onClick={() => setCurrentPage('services')} className="nav-btn">Manage Services</button>
+            <button onClick={() => setCurrentPage('reports')} className="nav-btn">Reports</button>
+          </>
+        )}
+      </div>
+
+      <div className="navbar-user">
+        <span>{user.name} ({user.role})</span>
+        <button onClick={onLogout} className="btn-logout">Logout</button>
+      </div>
+    </nav>
+  );
+}
+
+
+// ==================== DASHBOARD COMPONENT ====================
+export function Dashboard({ user, setCurrentPage }) {
+  const [stats, setStats] = useState({
+    totalPatients: 0,
+    todayAppointments: 0,
+    pendingInvoices: 0,
+    totalRevenue: 0
+  });
+
+  useEffect(() => {
+    fetchStats();
+  }, []);
+
+  const fetchStats = async () => {
+    try {
+      const response = await fetch(`${API_URL}/patients`, {
+        headers: getAuthHeader()
+      });
+      const data = await response.json();
+      setStats(prev => ({ ...prev, totalPatients: data.count || 0 }));
+    } catch (error) {
+      console.error('Error fetching stats:', error);
+    }
+  };
+
+  return (
+    <div className="dashboard">
+      <h2>Welcome, {user.name}!</h2>
+
+      <div className="dashboard-stats">
+        <div className="stat-card">
+          <h3>Total Patients</h3>
+          <p className="stat-value">{stats.totalPatients}</p>
+        </div>
+
+        {(user.role === 'doctor' || user.role === 'admin') && (
+          <div className="stat-card">
+            <h3>Today's Appointments</h3>
+            <p className="stat-value">{stats.todayAppointments}</p>
+          </div>
+        )}
+
+        {(user.role === 'receptionist' || user.role === 'admin') && (
+          <div className="stat-card">
+            <h3>Pending Invoices</h3>
+            <p className="stat-value">{stats.pendingInvoices}</p>
+          </div>
+        )}
+
+        {user.role === 'admin' && (
+          <div className="stat-card">
+            <h3>Total Revenue</h3>
+            <p className="stat-value">₹{stats.totalRevenue}</p>
+          </div>
+        )}
+      </div>
+
+      <div className="dashboard-actions">
+        <h3>Quick Actions</h3>
+        <div className="action-buttons">
+          {(user.role === 'receptionist' || user.role === 'admin') && (
+            <button onClick={() => setCurrentPage('register-patient')} className="action-btn">
+              ➕ Register New Patient
+            </button>
+          )}
+
+          {(user.role === 'doctor' || user.role === 'admin') && (
+            <>
+              <button onClick={() => setCurrentPage('medical-form')} className="action-btn">
+                📋 Fill Medical Form
+              </button>
+              <button onClick={() => setCurrentPage('prescriptions')} className="action-btn">
+                💊 View Prescriptions
+              </button>
+            </>
+          )}
+
+          {(user.role === 'receptionist' || user.role === 'admin') && (
+            <button onClick={() => setCurrentPage('invoices')} className="action-btn">
+              💰 Create Invoice
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ==================== PATIENT REGISTRATION COMPONENT ====================
+export function PatientRegistration() {
+  const [formData, setFormData] = useState({
+    name: '',
+    sex: '',
+    age: '',
+    phone: '',
+    email: '',
+    address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    blood_group: '',
+    allergies: ''
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+  const [generatedPatientId, setGeneratedPatientId] = useState('');
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/patients`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify(formData)
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setGeneratedPatientId(data.patient.patient_id);
+        setMessage(`Patient registered successfully! ID: ${data.patient.patient_id}`);
+        setFormData({
+          name: '', sex: '', age: '', phone: '', email: '', address: '',
+          city: '', state: '', pincode: '', blood_group: '', allergies: ''
+        });
+      } else {
+        setMessage(`Error: ${data.message}`);
+      }
+    } catch (error) {
+      setMessage('Error registering patient');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <h2>Patient Registration</h2>
+
+      <form onSubmit={handleSubmit} className="patient-form">
+        <div className="form-row">
+          <div className="form-group">
+            <label>Name *</label>
+            <input
+              type="text"
+              name="name"
+              value={formData.name}
+              onChange={handleChange}
+              required
+              placeholder="Full name"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Sex</label>
+            <select name="sex" value={formData.sex} onChange={handleChange}>
+              <option value="">Select</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label>Age</label>
+            <input
+              type="number"
+              name="age"
+              value={formData.age}
+              onChange={handleChange}
+              placeholder="Age"
+            />
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label>Phone *</label>
+            <input
+              type="tel"
+              name="phone"
+              value={formData.phone}
+              onChange={handleChange}
+              required
+              placeholder="Phone number"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Email</label>
+            <input
+              type="email"
+              name="email"
+              value={formData.email}
+              onChange={handleChange}
+              placeholder="Email"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Blood Group</label>
+            <select name="blood_group" value={formData.blood_group} onChange={handleChange}>
+              <option value="">Select</option>
+              <option value="O+">O+</option>
+              <option value="O-">O-</option>
+              <option value="A+">A+</option>
+              <option value="A-">A-</option>
+              <option value="B+">B+</option>
+              <option value="B-">B-</option>
+              <option value="AB+">AB+</option>
+              <option value="AB-">AB-</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label>Address</label>
+            <input
+              type="text"
+              name="address"
+              value={formData.address}
+              onChange={handleChange}
+              placeholder="Address"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>City</label>
+            <input
+              type="text"
+              name="city"
+              value={formData.city}
+              onChange={handleChange}
+              placeholder="City"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>State</label>
+            <input
+              type="text"
+              name="state"
+              value={formData.state}
+              onChange={handleChange}
+              placeholder="State"
+            />
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label>Pincode</label>
+            <input
+              type="text"
+              name="pincode"
+              value={formData.pincode}
+              onChange={handleChange}
+              placeholder="Pincode"
+            />
+          </div>
+
+          <div className="form-group">
+            <label>Allergies</label>
+            <textarea
+              name="allergies"
+              value={formData.allergies}
+              onChange={handleChange}
+              placeholder="Any allergies?"
+              rows="3"
+            />
+          </div>
+        </div>
+
+        <button type="submit" disabled={loading} className="btn btn-primary">
+          {loading ? 'Registering...' : 'Register Patient'}
+        </button>
+      </form>
+
+      {message && (
+        <div className={`message ${generatedPatientId ? 'success' : 'error'}`}>
+          {message}
+        </div>
+      )}
+
+      {generatedPatientId && (
+        <div className="success-box">
+          <h3>✓ Registration Successful</h3>
+          <p>Patient ID: <strong>{generatedPatientId}</strong></p>
+          <p>Use this ID to file medical records and generate invoices</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ==================== MEDICAL FORM COMPONENT ====================
+export function MedicalForm() {
+  const [patientId, setPatientId] = useState('');
+  const [formData, setFormData] = useState({
+    chief_complaint: '',
+    previous_medical_history: '',
+    family_history: '',
+    current_medications: '',
+    examination_findings: '',
+    diagnosis: '',
+    treatment_notes: '',
+    is_follow_up: false,
+    previous_record_id: ''
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const handleChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: type === 'checkbox' ? checked : value
+    }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      // Get patient ID
+      const patientResponse = await fetch(`${API_URL}/patients`, {
+        headers: getAuthHeader()
+      });
+      const patientsData = await patientResponse.json();
+      const selectedPatient = patientsData.patients.find(p => p.patient_id === patientId);
+
+      if (!selectedPatient) {
+        setMessage('Patient not found');
+        setLoading(false);
+        return;
+      }
+
+      const response = await fetch(`${API_URL}/medical-records`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify({
+          patient_id: selectedPatient.id,
+          ...formData
+        })
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setMessage('Medical record created successfully!');
+        setFormData({
+          chief_complaint: '', previous_medical_history: '', family_history: '',
+          current_medications: '', examination_findings: '', diagnosis: '',
+          treatment_notes: '', is_follow_up: false, previous_record_id: ''
+        });
+      } else {
+        setMessage(`Error: ${data.message}`);
+      }
+    } catch (error) {
+      setMessage('Error creating medical record');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <h2>Fill Medical Form</h2>
+
+      <form onSubmit={handleSubmit} className="medical-form">
+        <div className="form-group">
+          <label>Patient ID *</label>
+          <input
+            type="text"
+            value={patientId}
+            onChange={(e) => setPatientId(e.target.value)}
+            placeholder="Enter Patient ID (e.g., KY-20240101-1234)"
+            required
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Chief Complaint *</label>
+          <textarea
+            name="chief_complaint"
+            value={formData.chief_complaint}
+            onChange={handleChange}
+            placeholder="Main complaint of the patient"
+            rows="3"
+            required
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Previous Medical History</label>
+          <textarea
+            name="previous_medical_history"
+            value={formData.previous_medical_history}
+            onChange={handleChange}
+            placeholder="Any past illnesses or treatments"
+            rows="3"
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Family History</label>
+          <textarea
+            name="family_history"
+            value={formData.family_history}
+            onChange={handleChange}
+            placeholder="Any family diseases or history"
+            rows="3"
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Current Medications</label>
+          <textarea
+            name="current_medications"
+            value={formData.current_medications}
+            onChange={handleChange}
+            placeholder="List current medications"
+            rows="3"
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Examination Findings</label>
+          <textarea
+            name="examination_findings"
+            value={formData.examination_findings}
+            onChange={handleChange}
+            placeholder="Physical examination results"
+            rows="3"
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Diagnosis *</label>
+          <textarea
+            name="diagnosis"
+            value={formData.diagnosis}
+            onChange={handleChange}
+            placeholder="Final diagnosis"
+            rows="3"
+            required
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Treatment Notes</label>
+          <textarea
+            name="treatment_notes"
+            value={formData.treatment_notes}
+            onChange={handleChange}
+            placeholder="Treatment plan and recommendations"
+            rows="3"
+          />
+        </div>
+
+        <div className="form-group checkbox">
+          <input
+            type="checkbox"
+            name="is_follow_up"
+            checked={formData.is_follow_up}
+            onChange={handleChange}
+          />
+          <label>This is a follow-up visit</label>
+        </div>
+
+        <button type="submit" disabled={loading} className="btn btn-primary">
+          {loading ? 'Saving...' : 'Save Medical Record'}
+        </button>
+      </form>
+
+      {message && <div className="message">{message}</div>}
+    </div>
+  );
+}
+
+
+// ==================== PRESCRIPTION VIEW COMPONENT ====================
+export function PrescriptionView() {
+  const [prescriptions, setPrescriptions] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchPrescriptions();
+  }, []);
+
+  const fetchPrescriptions = async () => {
+    try {
+      // In real implementation, this would fetch from backend
+      setPrescriptions([]);
+    } catch (error) {
+      console.error('Error fetching prescriptions:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePrintPrescription = (prescriptionId) => {
+    window.open(`/api/prescriptions/${prescriptionId}/print`, '_blank');
+  };
+
+  const handleShareSMS = (patientPhone, prescriptionId) => {
+    // Share via SMS/WhatsApp
+  };
+
+  return (
+    <div className="page-container">
+      <h2>Prescriptions</h2>
+
+      {loading ? (
+        <p>Loading prescriptions...</p>
+      ) : prescriptions.length === 0 ? (
+        <p>No prescriptions found</p>
+      ) : (
+        <div className="prescriptions-list">
+          {prescriptions.map(prescription => (
+            <div key={prescription.id} className="prescription-card">
+              <h3>{prescription.prescription_id}</h3>
+              <p>Patient: {prescription.patient_name}</p>
+              <p>Date: {prescription.prescription_date}</p>
+              <div className="prescription-actions">
+                <button onClick={() => handlePrintPrescription(prescription.id)} className="btn">
+                  🖨️ Print
+                </button>
+                <button onClick={() => handleShareSMS(prescription.patient_phone, prescription.id)} className="btn">
+                  📱 Share SMS
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ==================== INVOICE GENERATOR COMPONENT ====================
+export function InvoiceGenerator() {
+  const [patientId, setPatientId] = useState('');
+  const [invoiceItems, setInvoiceItems] = useState([]);
+  const [selectedService, setSelectedService] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [services, setServices] = useState([]);
+
+  useEffect(() => {
+    fetchServices();
+  }, []);
+
+  const fetchServices = async () => {
+    try {
+      const response = await fetch(`${API_URL}/services`, {
+        headers: getAuthHeader()
+      });
+      const data = await response.json();
+      setServices(data.services || []);
+    } catch (error) {
+      console.error('Error fetching services:', error);
+    }
+  };
+
+  const addItem = () => {
+    if (selectedService && quantity > 0) {
+      const service = services.find(s => s.id === parseInt(selectedService));
+      if (service) {
+        setInvoiceItems([...invoiceItems, {
+          service_id: service.id,
+          description: service.service_name,
+          quantity: parseInt(quantity),
+          unit_price: service.price,
+          total_price: service.price * parseInt(quantity)
+        }]);
+        setSelectedService('');
+        setQuantity(1);
+      }
+    }
+  };
+
+  const removeItem = (index) => {
+    setInvoiceItems(invoiceItems.filter((_, i) => i !== index));
+  };
+
+  const handleCreateInvoice = async () => {
+    if (!patientId || invoiceItems.length === 0) {
+      alert('Please select patient and add items');
+      return;
+    }
+
+    try {
+      // Get patient ID first
+      const patientResponse = await fetch(`${API_URL}/patients`, {
+        headers: getAuthHeader()
+      });
+      const patientsData = await patientResponse.json();
+      const selectedPatient = patientsData.patients.find(p => p.patient_id === patientId);
+
+      if (!selectedPatient) {
+        alert('Patient not found');
+        return;
+      }
+
+      const response = await fetch(`${API_URL}/invoices`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify({
+          patient_id: selectedPatient.id,
+          items: invoiceItems
+        })
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        alert(`Invoice created: ${data.invoice.invoice_id}`);
+        setPatientId('');
+        setInvoiceItems([]);
+      }
+    } catch (error) {
+      alert('Error creating invoice');
+    }
+  };
+
+  const subtotal = invoiceItems.reduce((sum, item) => sum + item.total_price, 0);
+  const tax = subtotal * 0.05;
+  const total = subtotal + tax;
+
+  return (
+    <div className="page-container">
+      <h2>Invoice Generator</h2>
+
+      <div className="invoice-form">
+        <div className="form-group">
+          <label>Patient ID *</label>
+          <input
+            type="text"
+            value={patientId}
+            onChange={(e) => setPatientId(e.target.value)}
+            placeholder="Enter Patient ID"
+          />
+        </div>
+
+        <div className="service-selector">
+          <div className="form-row">
+            <div className="form-group">
+              <label>Select Service</label>
+              <select value={selectedService} onChange={(e) => setSelectedService(e.target.value)}>
+                <option value="">Choose a service</option>
+                {services.map(service => (
+                  <option key={service.id} value={service.id}>
+                    {service.service_name} (₹{service.price})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label>Quantity</label>
+              <input
+                type="number"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                min="1"
+              />
+            </div>
+
+            <button onClick={addItem} className="btn btn-primary">
+              Add Item
+            </button>
+          </div>
+        </div>
+
+        <div className="invoice-items">
+          {invoiceItems.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Description</th>
+                  <th>Qty</th>
+                  <th>Unit Price</th>
+                  <th>Total</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoiceItems.map((item, idx) => (
+                  <tr key={idx}>
+                    <td>{item.description}</td>
+                    <td>{item.quantity}</td>
+                    <td>₹{item.unit_price}</td>
+                    <td>₹{item.total_price}</td>
+                    <td>
+                      <button onClick={() => removeItem(idx)} className="btn-delete">
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {invoiceItems.length > 0 && (
+          <div className="invoice-totals">
+            <div className="total-row">
+              <span>Subtotal:</span>
+              <span>₹{subtotal.toFixed(2)}</span>
+            </div>
+            <div className="total-row">
+              <span>Tax (5%):</span>
+              <span>₹{tax.toFixed(2)}</span>
+            </div>
+            <div className="total-row total">
+              <span>Total:</span>
+              <span>₹{total.toFixed(2)}</span>
+            </div>
+
+            <button onClick={handleCreateInvoice} className="btn btn-primary btn-large">
+              Create Invoice
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+// ==================== SERVICE MANAGEMENT COMPONENT ====================
+export function ServiceManagement() {
+  const [services, setServices] = useState([]);
+  const [formData, setFormData] = useState({
+    service_name: '',
+    category: 'other',
+    price: '',
+    description: ''
+  });
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetchServices();
+  }, []);
+
+  const fetchServices = async () => {
+    try {
+      const response = await fetch(`${API_URL}/services`, {
+        headers: getAuthHeader()
+      });
+      const data = await response.json();
+      setServices(data.services || []);
+    } catch (error) {
+      console.error('Error fetching services:', error);
+    }
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleAddService = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/services`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify(formData)
+      });
+
+      if (response.ok) {
+        fetchServices();
+        setFormData({ service_name: '', category: 'other', price: '', description: '' });
+      }
+    } catch (error) {
+      console.error('Error adding service:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <h2>Manage Services & Pricing</h2>
+
+      <div className="services-container">
+        <div className="add-service">
+          <h3>Add New Service</h3>
+          <form onSubmit={handleAddService}>
+            <div className="form-group">
+              <label>Service Name *</label>
+              <input
+                type="text"
+                name="service_name"
+                value={formData.service_name}
+                onChange={handleChange}
+                required
+                placeholder="e.g., Abhyanga"
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Category</label>
+              <select name="category" value={formData.category} onChange={handleChange}>
+                <option value="consultation">Consultation</option>
+                <option value="panchakarma">Panchakarma</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label>Price (₹) *</label>
+              <input
+                type="number"
+                name="price"
+                value={formData.price}
+                onChange={handleChange}
+                required
+                placeholder="Service price"
+              />
+            </div>
+
+            <div className="form-group">
+              <label>Description</label>
+              <textarea
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                placeholder="Service description"
+                rows="3"
+              />
+            </div>
+
+            <button type="submit" disabled={loading} className="btn btn-primary">
+              {loading ? 'Adding...' : 'Add Service'}
+            </button>
+          </form>
+        </div>
+
+        <div className="services-list">
+          <h3>All Services</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Service Name</th>
+                <th>Category</th>
+                <th>Price</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {services.map(service => (
+                <tr key={service.id}>
+                  <td>{service.service_name}</td>
+                  <td>{service.category}</td>
+                  <td>₹{service.price}</td>
+                  <td>{service.is_active ? '✓ Active' : '✗ Inactive'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ==================== REPORTS PAGE COMPONENT ====================
+export function ReportsPage() {
+  const [reportType, setReportType] = useState('patients');
+  const [loading, setLoading] = useState(false);
+
+  const handleGenerateReport = async (type) => {
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/reports/export?type=${type}`, {
+        headers: getAuthHeader()
+      });
+
+      if (response.ok) {
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${type}_report_${new Date().toISOString()}.xlsx`;
+        a.click();
+      }
+    } catch (error) {
+      console.error('Error generating report:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <h2>Generate Reports</h2>
+
+      <div className="reports-container">
+        <h3>Available Reports</h3>
+        <div className="report-buttons">
+          <button
+            onClick={() => handleGenerateReport('patients')}
+            disabled={loading}
+            className="report-btn"
+          >
+            📋 Patient Report
+          </button>
+          <button
+            onClick={() => handleGenerateReport('medical_records')}
+            disabled={loading}
+            className="report-btn"
+          >
+            🏥 Medical Records
+          </button>
+          <button
+            onClick={() => handleGenerateReport('invoices')}
+            disabled={loading}
+            className="report-btn"
+          >
+            💰 Financial Report
+          </button>
+          <button
+            onClick={() => handleGenerateReport('prescriptions')}
+            disabled={loading}
+            className="report-btn"
+          >
+            💊 Prescriptions Report
+          </button>
+        </div>
+
+        {loading && <p>Generating report...</p>}
+      </div>
+    </div>
+  );
+}

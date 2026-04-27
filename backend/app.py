@@ -31,9 +31,15 @@ app = Flask(
     static_url_path=''
 )
 
+# Resolve the DB URL first so SQLAlchemy picks up the right engine.
+db_url = os.environ.get('DATABASE_URL', 'sqlite:///kayasprasha_clinic.db')
+# Render serves Postgres URLs with the deprecated `postgres://` scheme
+if db_url.startswith('postgres://'):
+    db_url = db_url.replace('postgres://', 'postgresql://', 1)
+
 # Configuration
 class Config:
-    SQLALCHEMY_DATABASE_URI = 'sqlite:///kayasprasha_clinic.db'
+    SQLALCHEMY_DATABASE_URI = db_url
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
     JWT_SECRET = os.environ.get('JWT_SECRET', 'jwt-secret-key-change-in-production')
@@ -1043,6 +1049,6 @@ def init_db():
         print("Database initialized successfully!")
 
 
+init_db()
 if __name__ == '__main__':
-    init_db()
     app.run(debug=True, host='0.0.0.0', port=5000)

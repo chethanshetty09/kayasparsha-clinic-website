@@ -5,15 +5,11 @@ export default function PublicNav({ scrolled }) {
   return (
     <nav id="navbar" className={scrolled ? 'scrolled' : ''}>
       <Link to="/" className="nav-logo">
-        <span style={{
-          fontFamily: "'Cormorant Garamond', serif",
-          fontSize: 26,
-          fontWeight: 600,
-          color: 'var(--forest)',
-          letterSpacing: 1
-        }}>
-          Kaya<em style={{ color: 'var(--gold)' }}>Sparsha</em>
-        </span>
+        <img
+          src="/images/kayasparsha-logo.png"
+          alt="KayaSparsha"
+          style={{ height: 48, width: 'auto', display: 'block' }}
+        />
       </Link>
       <ul className="nav-links">
         <li><NavLink to="/about">About</NavLink></li>

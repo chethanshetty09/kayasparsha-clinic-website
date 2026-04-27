@@ -28,15 +28,11 @@ export default function Home() {
         </div>
         <div className="hero-right">
           <div className="hero-logo-wrap">
-            <div style={{
-              fontFamily: "'Cormorant Garamond', serif",
-              fontSize: 72,
-              color: 'var(--forest)',
-              textAlign: 'center'
-            }}>
-              🌿<br />
-              <span style={{ color: 'var(--gold)', fontStyle: 'italic' }}>KayaSparsha</span>
-            </div>
+            <img
+              src="/images/kayasparsha-logo.png"
+              alt="KayaSparsha"
+              style={{ maxWidth: 280, width: '100%', height: 'auto', display: 'block', margin: '0 auto' }}
+            />
           </div>
           <div className="hero-stats">
             <div className="stat">

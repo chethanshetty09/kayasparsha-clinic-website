@@ -180,6 +180,8 @@ body {
   border-radius: 4px;
   font-family: inherit;
   font-size: 14px;
+  color: #1a1a1a;
+  background: #ffffff;
   transition: border-color 0.3s;
 }
 

@@ -128,6 +128,7 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
           <>
             <button onClick={() => setCurrentPage('services')} className="nav-btn">Manage Services</button>
             <button onClick={() => setCurrentPage('reports')} className="nav-btn">Reports</button>
+            <button onClick={() => setCurrentPage('users')} className="nav-btn">👥 Users</button>
           </>
         )}
       </div>
@@ -1022,6 +1023,313 @@ export function ServiceManagement() {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// ==================== USER MANAGEMENT COMPONENT (Admin only) ====================
+export function UserManagement() {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState({ text: '', type: '' });
+
+  // Add-user form state
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', role: 'receptionist', password: '' });
+  const [addLoading, setAddLoading] = useState(false);
+
+  // Reset-password modal state
+  const [resetTarget, setResetTarget] = useState(null); // user object
+  const [newPassword, setNewPassword] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+
+  useEffect(() => { fetchUsers(); }, []);
+
+  const fetchUsers = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/users`, { headers: getAuthHeader() });
+      const data = await res.json();
+      setUsers(data.users || []);
+    } catch (e) {
+      showMsg('Failed to load users', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
+  };
+
+  // ---- Add User ----
+  const handleAddUser = async (e) => {
+    e.preventDefault();
+    setAddLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/users`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify(addForm)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`User "${addForm.name}" created successfully!`);
+        setAddForm({ name: '', email: '', phone: '', role: 'receptionist', password: '' });
+        setShowAddForm(false);
+        fetchUsers();
+      } else {
+        showMsg(data.message || 'Failed to create user', 'error');
+      }
+    } catch (e) {
+      showMsg('Network error', 'error');
+    } finally {
+      setAddLoading(false);
+    }
+  };
+
+  // ---- Toggle Active ----
+  const handleToggleActive = async (user) => {
+    try {
+      const res = await fetch(`${API_URL}/users/${user.user_id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ is_active: !user.is_active })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`${user.name} ${!user.is_active ? 'activated' : 'deactivated'}`);
+        fetchUsers();
+      } else {
+        showMsg(data.message || 'Update failed', 'error');
+      }
+    } catch (e) {
+      showMsg('Network error', 'error');
+    }
+  };
+
+  // ---- Reset Password ----
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setResetLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/users/${resetTarget.user_id}/password`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ new_password: newPassword })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`Password for ${resetTarget.name} reset successfully`);
+        setResetTarget(null);
+        setNewPassword('');
+      } else {
+        showMsg(data.message || 'Reset failed', 'error');
+      }
+    } catch (e) {
+      showMsg('Network error', 'error');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const roleColors = { admin: '#7c3aed', doctor: '#0891b2', receptionist: '#059669' };
+  const roleLabel = { admin: '🛡️ Admin', doctor: '🩺 Doctor', receptionist: '📋 Receptionist' };
+
+  return (
+    <div className="page-container">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+        <h2>User Management</h2>
+        <button className="btn btn-primary" onClick={() => setShowAddForm(!showAddForm)}>
+          {showAddForm ? '✕ Cancel' : '➕ Add User'}
+        </button>
+      </div>
+
+      {message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ marginBottom: '1rem' }}>
+          {message.text}
+        </div>
+      )}
+
+      {/* Add User Form */}
+      {showAddForm && (
+        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1.5rem', marginBottom: '2rem' }}>
+          <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Add New Staff User</h3>
+          <form onSubmit={handleAddUser}>
+            <div className="form-row">
+              <div className="form-group">
+                <label>Full Name *</label>
+                <input
+                  type="text"
+                  value={addForm.name}
+                  onChange={e => setAddForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. Dr. Anil Kumar"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Email *</label>
+                <input
+                  type="email"
+                  value={addForm.email}
+                  onChange={e => setAddForm(p => ({ ...p, email: e.target.value }))}
+                  placeholder="user@clinic.com"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Phone *</label>
+                <input
+                  type="tel"
+                  value={addForm.phone}
+                  onChange={e => setAddForm(p => ({ ...p, phone: e.target.value }))}
+                  placeholder="10-digit mobile"
+                  required
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label>Role *</label>
+                <select value={addForm.role} onChange={e => setAddForm(p => ({ ...p, role: e.target.value }))}>
+                  <option value="receptionist">Receptionist</option>
+                  <option value="doctor">Doctor</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Initial Password *</label>
+                <input
+                  type="password"
+                  value={addForm.password}
+                  onChange={e => setAddForm(p => ({ ...p, password: e.target.value }))}
+                  placeholder="Min 6 characters"
+                  minLength={6}
+                  required
+                />
+              </div>
+            </div>
+            <button type="submit" disabled={addLoading} className="btn btn-primary">
+              {addLoading ? 'Creating...' : 'Create User'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Users Table */}
+      {loading ? (
+        <p>Loading users...</p>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Name</th>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Email</th>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Phone</th>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Role</th>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Status</th>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map(u => (
+                <tr key={u.user_id} style={{ borderBottom: '1px solid #e2e8f0', opacity: u.is_active ? 1 : 0.55 }}>
+                  <td style={{ padding: '10px 12px', fontWeight: 500 }}>{u.name}</td>
+                  <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.9rem' }}>{u.email}</td>
+                  <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.9rem' }}>{u.phone}</td>
+                  <td style={{ padding: '10px 12px' }}>
+                    <span style={{
+                      background: roleColors[u.role] + '20',
+                      color: roleColors[u.role],
+                      padding: '2px 10px',
+                      borderRadius: '12px',
+                      fontSize: '0.82rem',
+                      fontWeight: 600
+                    }}>
+                      {roleLabel[u.role] || u.role}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px 12px' }}>
+                    <span style={{
+                      background: u.is_active ? '#dcfce7' : '#fee2e2',
+                      color: u.is_active ? '#16a34a' : '#dc2626',
+                      padding: '2px 10px',
+                      borderRadius: '12px',
+                      fontSize: '0.82rem',
+                      fontWeight: 600
+                    }}>
+                      {u.is_active ? '✓ Active' : '✗ Inactive'}
+                    </span>
+                  </td>
+                  <td style={{ padding: '10px 12px', display: 'flex', gap: '8px' }}>
+                    <button
+                      onClick={() => { setResetTarget(u); setNewPassword(''); }}
+                      className="btn"
+                      style={{ fontSize: '0.82rem', padding: '4px 10px' }}
+                    >
+                      🔑 Reset Password
+                    </button>
+                    <button
+                      onClick={() => handleToggleActive(u)}
+                      className="btn"
+                      style={{
+                        fontSize: '0.82rem',
+                        padding: '4px 10px',
+                        background: u.is_active ? '#fee2e2' : '#dcfce7',
+                        color: u.is_active ? '#dc2626' : '#16a34a',
+                        border: 'none'
+                      }}
+                    >
+                      {u.is_active ? '🚫 Deactivate' : '✅ Activate'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {users.length === 0 && <p style={{ textAlign: 'center', color: '#64748b', marginTop: '2rem' }}>No users found.</p>}
+        </div>
+      )}
+
+      {/* Reset Password Modal */}
+      {resetTarget && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div style={{ background: '#fff', borderRadius: '10px', padding: '2rem', width: '380px', boxShadow: '0 20px 60px rgba(0,0,0,0.2)' }}>
+            <h3 style={{ marginTop: 0 }}>🔑 Reset Password</h3>
+            <p style={{ color: '#475569', marginBottom: '1.2rem' }}>
+              Set a new password for <strong>{resetTarget.name}</strong>
+            </p>
+            <form onSubmit={handleResetPassword}>
+              <div className="form-group">
+                <label>New Password *</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  placeholder="Min 6 characters"
+                  minLength={6}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '1rem' }}>
+                <button type="submit" disabled={resetLoading} className="btn btn-primary" style={{ flex: 1 }}>
+                  {resetLoading ? 'Resetting...' : 'Reset Password'}
+                </button>
+                <button type="button" className="btn" style={{ flex: 1 }} onClick={() => { setResetTarget(null); setNewPassword(''); }}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

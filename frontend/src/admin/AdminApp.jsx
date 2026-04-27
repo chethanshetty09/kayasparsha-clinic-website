@@ -16,6 +16,7 @@ import {
   InvoiceGenerator,
   ServiceManagement,
   ReportsPage,
+  UserManagement,
   Navbar
 } from './components';
 
@@ -39,6 +40,7 @@ export default function AdminApp() {
       invoices: 'invoices',
       services: 'services',
       reports: 'reports',
+      users: 'users',
       login: 'login'
     };
     setCurrentPage(pageMap[sub] || 'dashboard');
@@ -84,7 +86,8 @@ export default function AdminApp() {
       prescriptions: '/admin/prescriptions',
       invoices: '/admin/invoices',
       services: '/admin/services',
-      reports: '/admin/reports'
+      reports: '/admin/reports',
+      users: '/admin/users'
     };
     navigate(urlMap[page] || '/admin/dashboard');
   };
@@ -108,6 +111,7 @@ export default function AdminApp() {
         {currentPage === 'invoices' && <InvoiceGenerator user={user} />}
         {currentPage === 'services' && user.role === 'admin' && <ServiceManagement user={user} />}
         {currentPage === 'reports' && user.role === 'admin' && <ReportsPage user={user} />}
+        {currentPage === 'users' && user.role === 'admin' && <UserManagement user={user} />}
       </div>
     </div>
   );

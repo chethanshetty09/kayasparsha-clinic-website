@@ -446,6 +446,91 @@ def verify_token_route():
     }), 200
 
 
+# ====================== USER MANAGEMENT ROUTES (Admin only) ======================
+
+@app.route('/api/users', methods=['GET'])
+@token_required
+@role_required(['admin'])
+def list_users():
+    """List all users"""
+    users = User.query.order_by(User.created_at.desc()).all()
+    return jsonify({'users': [u.to_dict() for u in users]}), 200
+
+
+@app.route('/api/users', methods=['POST'])
+@token_required
+@role_required(['admin'])
+def create_user():
+    """Create a new staff user (admin only)"""
+    data = request.get_json()
+
+    if not all(key in data for key in ['email', 'password', 'name', 'phone', 'role']):
+        return jsonify({'message': 'Missing required fields: email, password, name, phone, role'}), 400
+
+    if data['role'] not in ('admin', 'doctor', 'receptionist'):
+        return jsonify({'message': 'Invalid role. Must be admin, doctor, or receptionist'}), 400
+
+    if User.query.filter_by(email=data['email']).first():
+        return jsonify({'message': 'A user with that email already exists'}), 400
+
+    user = User(
+        email=data['email'],
+        name=data['name'],
+        phone=data['phone'],
+        role=data['role']
+    )
+    user.set_password(data['password'])
+    db.session.add(user)
+    db.session.commit()
+
+    return jsonify({'message': 'User created successfully', 'user': user.to_dict()}), 201
+
+
+@app.route('/api/users/<user_id>', methods=['PUT'])
+@token_required
+@role_required(['admin'])
+def update_user(user_id):
+    """Update user details or toggle active status (admin only)"""
+    user = User.query.filter_by(user_id=user_id).first()
+    if not user:
+        return jsonify({'message': 'User not found'}), 404
+
+    data = request.get_json()
+
+    if 'name' in data:
+        user.name = data['name']
+    if 'phone' in data:
+        user.phone = data['phone']
+    if 'role' in data:
+        if data['role'] not in ('admin', 'doctor', 'receptionist'):
+            return jsonify({'message': 'Invalid role'}), 400
+        user.role = data['role']
+    if 'is_active' in data:
+        user.is_active = bool(data['is_active'])
+
+    db.session.commit()
+    return jsonify({'message': 'User updated successfully', 'user': user.to_dict()}), 200
+
+
+@app.route('/api/users/<user_id>/password', methods=['PUT'])
+@token_required
+@role_required(['admin'])
+def reset_user_password(user_id):
+    """Reset a user's password (admin only)"""
+    user = User.query.filter_by(user_id=user_id).first()
+    if not user:
+        return jsonify({'message': 'User not found'}), 404
+
+    data = request.get_json()
+    new_password = data.get('new_password', '')
+    if len(new_password) < 6:
+        return jsonify({'message': 'Password must be at least 6 characters'}), 400
+
+    user.set_password(new_password)
+    db.session.commit()
+    return jsonify({'message': 'Password reset successfully'}), 200
+
+
 # Patient Routes
 @app.route('/api/patients', methods=['POST'])
 @token_required

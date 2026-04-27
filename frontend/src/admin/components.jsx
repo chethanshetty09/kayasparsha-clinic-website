@@ -1139,9 +1139,9 @@ export function UserManagement() {
   const roleLabel = { admin: '🛡️ Admin', doctor: '🩺 Doctor', receptionist: '📋 Receptionist' };
 
   return (
-    <div className="page-container">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-        <h2>User Management</h2>
+    <div className="page-container" style={{ maxWidth: '1200px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '12px' }}>
+        <h2 style={{ margin: 0 }}>User Management</h2>
         <button className="btn btn-primary" onClick={() => setShowAddForm(!showAddForm)}>
           {showAddForm ? '✕ Cancel' : '➕ Add User'}
         </button>
@@ -1264,7 +1264,7 @@ export function UserManagement() {
                       {u.is_active ? '✓ Active' : '✗ Inactive'}
                     </span>
                   </td>
-                  <td style={{ padding: '10px 12px', display: 'flex', gap: '8px' }}>
+                  <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}><div style={{ display: 'flex', gap: '8px' }}>
                     <button
                       onClick={() => { setResetTarget(u); setNewPassword(''); }}
                       className="btn"
@@ -1285,7 +1285,7 @@ export function UserManagement() {
                     >
                       {u.is_active ? '🚫 Deactivate' : '✅ Activate'}
                     </button>
-                  </td>
+                  </div></td>
                 </tr>
               ))}
             </tbody>

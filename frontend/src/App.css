@@ -35,8 +35,10 @@ body {
 
 .app-content {
   flex: 1;
-  padding: 20px;
+  padding: 24px 20px;
   background-color: var(--light-bg);
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .loading {

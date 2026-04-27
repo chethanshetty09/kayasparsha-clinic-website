@@ -359,7 +359,8 @@ def token_required(f):
         if not payload:
             return jsonify({'message': 'Invalid or expired token'}), 401
 
-        request.user_id = payload['user_id']
+        request.user_id = payload['user_id']          # UUID string
+        request.user_db_id = payload['user_data'].get('id')  # integer PK for FK columns
         request.user_data = payload['user_data']
         request.user_role = payload['user_data'].get('role')
 
@@ -562,7 +563,7 @@ def create_patient():
         pincode=data.get('pincode'),
         blood_group=data.get('blood_group'),
         allergies=data.get('allergies'),
-        created_by=request.user_id
+        created_by=request.user_db_id
     )
 
     db.session.add(patient)
@@ -643,7 +644,7 @@ def create_medical_record():
 
     record = MedicalRecord(
         patient_id=data['patient_id'],
-        doctor_id=request.user_id,
+        doctor_id=request.user_db_id,
         chief_complaint=data['chief_complaint'],
         previous_medical_history=data.get('previous_medical_history'),
         family_history=data.get('family_history'),
@@ -712,7 +713,7 @@ def create_prescription():
         prescription_id=prescription_id,
         patient_id=data['patient_id'],
         medical_record_id=data['medical_record_id'],
-        doctor_id=request.user_id,
+        doctor_id=request.user_db_id,
         oral_medications=data.get('oral_medications'),
         panchakarma_therapies=data.get('panchakarma_therapies'),
         duration_days=data.get('duration_days'),
@@ -831,7 +832,7 @@ def create_invoice():
     invoice = Invoice(
         invoice_id=invoice_id,
         patient_id=data['patient_id'],
-        doctor_id=request.user_id,
+        doctor_id=request.user_db_id,
         payment_status=data.get('payment_status', 'pending'),
         payment_method=data.get('payment_method')
     )

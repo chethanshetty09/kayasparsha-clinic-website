@@ -74,7 +74,7 @@ const PACKAGES = [
 
 export default function Packages() {
   return (
-    <section className="packages" id="packages" style={{ paddingTop: 180 }}>
+    <section className="packages" id="packages" style={{ paddingTop: 72 }}>
       <div className="container">
         <div className="fade-up" style={{ textAlign: 'center', maxWidth: 600, margin: '0 auto' }}>
           <p className="section-label" style={{ justifyContent: 'center' }}>Curated Programmes</p>

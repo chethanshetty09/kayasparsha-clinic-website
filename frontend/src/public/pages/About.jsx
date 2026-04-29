@@ -3,7 +3,7 @@ import AboutSection from '../sections/AboutSection';
 
 export default function About() {
   return (
-    <div style={{ paddingTop: 100 }}>
+    <div style={{ paddingTop: 72 }}>
       <AboutSection />
     </div>
   );

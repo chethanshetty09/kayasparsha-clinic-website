@@ -56,7 +56,7 @@ export default function Treatments() {
   const [tab, setTab] = useState('consult');
 
   return (
-    <section className="treatments" id="treatments" style={{ paddingTop: 180 }}>
+    <section className="treatments" id="treatments" style={{ paddingTop: 72 }}>
       <div className="container">
         <div className="fade-up" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 48, flexWrap: 'wrap', gap: 24 }}>
           <div>

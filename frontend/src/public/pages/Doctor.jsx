@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 export default function Doctor() {
   return (
-    <section className="doctor" id="doctor" style={{ paddingTop: 180 }}>
+    <section className="doctor" id="doctor" style={{ paddingTop: 72 }}>
       <div className="container">
         <div className="doctor-grid">
           <div className="doctor-visual fade-up">

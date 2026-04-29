@@ -55,7 +55,7 @@ export default function Contact() {
   return (
     <>
       {/* APPOINTMENT */}
-      <section className="appointment" id="appointment" style={{ paddingTop: 180 }}>
+      <section className="appointment" id="appointment" style={{ paddingTop: 72 }}>
         <div className="container">
           <div className="appt-grid">
             <div className="appt-info fade-up">

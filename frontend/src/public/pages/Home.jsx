@@ -8,8 +8,9 @@ import TestimonialsSection from '../sections/TestimonialsSection';
 export default function Home() {
   return (
     <>
-      {/* HERO */}
+      {/* ── HERO ── */}
       <section className="hero">
+        {/* Left — copy */}
         <div className="hero-left">
           <p className="hero-eyebrow">Est. 2026 · Kengeri, Bangalore</p>
           <h1 className="hero-title">
@@ -26,17 +27,21 @@ export default function Home() {
             <Link to="/services" className="btn-outline">Explore Treatments</Link>
           </div>
         </div>
+
+        {/* Right — decorative orbits + logo */}
         <div className="hero-right">
-          <div className="hero-logo-wrap">
-            <img
-              src="/images/kayasparsha-logo.png"
-              alt="KayaSparsha"
-              style={{ maxWidth: 280, width: '100%', height: 'auto', display: 'block', margin: '0 auto' }}
-            />
+          <div className="hero-glow" />
+          <div className="hero-orbit-wrap">
+            <div className="h-orbit"><div className="orbit-dot" /></div>
+            <div className="h-orbit" />
+            <div className="h-orbit" />
+            <div className="hero-logo-wrap">
+              <img src="/images/kayasparsha-logo.png" alt="KayaSparsha" />
+            </div>
           </div>
           <div className="hero-stats">
             <div className="stat">
-              <div className="stat-number">15+</div>
+              <div className="stat-number">15<span>+</span></div>
               <div className="stat-label">Treatments</div>
             </div>
             <div className="stat">
@@ -44,7 +49,7 @@ export default function Home() {
               <div className="stat-label">Packages</div>
             </div>
             <div className="stat">
-              <div className="stat-number">100%</div>
+              <div className="stat-number">100<span>%</span></div>
               <div className="stat-label">Authentic</div>
             </div>
           </div>

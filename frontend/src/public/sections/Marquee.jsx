@@ -3,7 +3,7 @@ import React from 'react';
 const ITEMS = [
   'Abhyanga', 'Shirodhara', 'Panchakarma', 'Nasyam', 'Pizhichil',
   'Njavarakizhi', 'Udvartana', 'Kati Basti', 'Vamana', 'Virechana',
-  'Basti', 'Swedana'
+  'Basti', 'Swedana', '100% Authentic', 'AYUSH Registered', 'Kengeri · Bangalore',
 ];
 
 export default function Marquee() {
@@ -13,7 +13,7 @@ export default function Marquee() {
       <div className="marquee-inner">
         {doubled.map((t, i) => (
           <span key={i} className="marquee-item">
-            <span className="marquee-dot"></span> {t}
+            {t} <span className="marquee-dot" />
           </span>
         ))}
       </div>

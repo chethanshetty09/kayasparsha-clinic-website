@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import Marquee from '../sections/Marquee';
 import AboutSection from '../sections/AboutSection';
 import ServicesSection from '../sections/ServicesSection';
+import DoshaSection from '../sections/DoshaSection';
+import PhilosophySection from '../sections/PhilosophySection';
 import TestimonialsSection from '../sections/TestimonialsSection';
 
 export default function Home() {
@@ -28,14 +30,14 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Right — decorative orbits + logo */}
+        {/* Right — logo card with decorative orbits */}
         <div className="hero-right">
           <div className="hero-glow" />
           <div className="hero-orbit-wrap">
             <div className="h-orbit"><div className="orbit-dot" /></div>
             <div className="h-orbit" />
             <div className="h-orbit" />
-            <div className="hero-logo-wrap">
+            <div className="hero-logo-card">
               <img src="/images/kayasparsha-logo.png" alt="KayaSparsha" />
             </div>
           </div>
@@ -58,7 +60,9 @@ export default function Home() {
 
       <Marquee />
       <AboutSection />
+      <PhilosophySection />
       <ServicesSection />
+      <DoshaSection />
       <TestimonialsSection />
     </>
   );

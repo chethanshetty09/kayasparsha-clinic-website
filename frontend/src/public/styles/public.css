@@ -238,6 +238,23 @@ nav#navbar.scrolled {
   filter: drop-shadow(0 0 40px rgba(201,150,58,.25));
   animation: float 6s ease-in-out infinite;
 }
+
+/* Logo card — framed presentation in hero */
+.hero-logo-card {
+  position: relative; z-index: 3;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(248,244,236,0.95);
+  border: 1px solid rgba(201,150,58,0.4);
+  border-radius: 6px;
+  padding: 32px 28px;
+  box-shadow: 0 0 0 1px rgba(201,150,58,0.1), 0 24px 64px rgba(0,0,0,.5), 0 0 80px rgba(201,150,58,.08);
+  animation: float 6s ease-in-out infinite;
+}
+.hero-logo-card img {
+  max-width: 200px; width: 100%; height: auto;
+  display: block;
+}
+
 @keyframes float {
   0%,100% { transform: translateY(0); }
   50%      { transform: translateY(-12px); }
@@ -599,6 +616,162 @@ footer {
   50%      { box-shadow: 0 8px 48px rgba(37,211,102,.55); }
 }
 
+/* ═══ PHILOSOPHY SECTION ═══ */
+.philosophy-section { background: var(--bg1); padding: 0 0 120px; }
+.philosophy-banner {
+  padding: 80px 0 72px;
+  display: flex; flex-direction: column; align-items: center; gap: 20px;
+  background: radial-gradient(ellipse 80% 60% at 50% 50%, rgba(201,150,58,.06), transparent);
+}
+.philosophy-banner-line {
+  width: 120px; height: 1px;
+  background: linear-gradient(to right, transparent, var(--gold), transparent);
+}
+.philosophy-quote {
+  font-family: var(--f-serif); font-size: clamp(18px,2.2vw,26px); font-weight: 300;
+  font-style: italic; color: var(--ivory); text-align: center;
+  max-width: 760px; padding: 0 32px; line-height: 1.6;
+}
+.philosophy-quote .quote-mark { font-size: 1.4em; color: var(--gold); margin: 0 4px; }
+.philosophy-quote cite {
+  display: block; margin-top: 16px;
+  font-family: var(--f-sans); font-style: normal; font-size: 11px;
+  color: var(--gold); letter-spacing: 2px; text-transform: uppercase;
+}
+.philosophy-quote-trans {
+  font-size: 15px; color: var(--ivory-d); text-align: center;
+  max-width: 520px; line-height: 1.75;
+}
+.philosophy-quote-trans em { color: var(--gold); font-style: normal; }
+.philosophy-header {
+  max-width: 640px; margin-bottom: 64px;
+}
+.philosophy-intro {
+  font-size: 16px; line-height: 1.8; color: var(--ivory-d); margin-top: 20px;
+}
+.philosophy-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px;
+  margin-bottom: 60px;
+}
+.philosophy-card {
+  background: var(--bg2); padding: 48px 40px;
+  border: 1px solid var(--border);
+  transition: background .3s;
+}
+.philosophy-card:hover { background: rgba(201,150,58,.04); }
+.philosophy-card-num {
+  font-family: var(--f-serif); font-size: 13px; color: var(--gold);
+  letter-spacing: 3px; margin-bottom: 20px;
+}
+.philosophy-card-title {
+  font-family: var(--f-serif); font-size: 22px; font-weight: 400;
+  color: var(--ivory); margin-bottom: 14px; line-height: 1.3;
+}
+.philosophy-card-body {
+  font-size: 14px; line-height: 1.85; color: var(--ivory-d);
+}
+.philosophy-manifesto {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--gold);
+  padding: 48px 48px;
+}
+.philosophy-manifesto-inner {
+  display: grid; grid-template-columns: 1fr 1.2fr; gap: 60px; align-items: center;
+}
+.philosophy-manifesto-label {
+  font-size: 11px; color: var(--gold); letter-spacing: 2.5px; text-transform: uppercase;
+  margin-bottom: 12px;
+}
+.philosophy-manifesto-heading {
+  font-family: var(--f-serif); font-size: clamp(24px,3vw,36px);
+  font-weight: 300; color: var(--ivory); line-height: 1.2;
+}
+.philosophy-manifesto-heading em {
+  font-style: italic; color: var(--gold-b);
+}
+.philosophy-manifesto-right { font-size: 14px; color: var(--ivory-d); line-height: 1.8; }
+.philosophy-badges {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px;
+}
+.phil-badge {
+  font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase;
+  padding: 6px 14px; border: 1px solid rgba(201,150,58,.3);
+  color: var(--gold); border-radius: 2px;
+}
+
+/* ═══ DOSHA SECTION ═══ */
+.dosha-section { background: var(--bg); padding: 120px 0; }
+.dosha-header { max-width: 640px; margin-bottom: 60px; }
+.dosha-intro {
+  font-size: 16px; line-height: 1.8; color: var(--ivory-d); margin-top: 20px;
+}
+.dosha-tabs {
+  display: flex; gap: 0; margin-bottom: 48px;
+  border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+}
+.dosha-tab {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  gap: 6px; padding: 24px 16px;
+  background: var(--bg1); border: none; cursor: pointer;
+  border-right: 1px solid var(--border);
+  transition: background .25s, color .25s;
+}
+.dosha-tab:last-child { border-right: none; }
+.dosha-tab.active { background: rgba(201,150,58,.08); }
+.dosha-tab-glyph { font-size: 26px; }
+.dosha-tab-name {
+  font-family: var(--f-serif); font-size: 22px; font-weight: 400;
+  color: var(--ivory);
+}
+.dosha-tab.active .dosha-tab-name { color: var(--gold-b); }
+.dosha-tab-elem {
+  font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+  color: var(--ivory-d);
+}
+.dosha-panel {
+  display: grid; grid-template-columns: 280px 1fr; gap: 60px;
+  background: var(--bg2); border: 1px solid var(--border);
+  padding: 56px 56px;
+  align-items: start;
+}
+.dosha-glyph-wrap {
+  width: 100px; height: 100px; margin-bottom: 24px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
+  border-radius: 50%;
+  background: rgba(201,150,58,.06);
+}
+.dosha-big-glyph { font-size: 40px; }
+.dosha-sanskrit {
+  position: absolute; font-family: var(--f-serif); font-size: 18px;
+  color: rgba(201,150,58,.3); pointer-events: none; top: -24px; right: -16px;
+}
+.dosha-glyph-wrap { position: relative; }
+.dosha-name { font-family: var(--f-serif); font-size: 44px; font-weight: 300; margin-bottom: 6px; }
+.dosha-tagline { font-size: 12px; color: var(--ivory-d); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 24px; }
+.dosha-qualities { display: flex; flex-wrap: wrap; gap: 8px; }
+.dosha-quality-tag {
+  font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase;
+  padding: 5px 12px; border: 1px solid; border-radius: 2px;
+}
+.dosha-desc {
+  font-size: 16px; line-height: 1.8; color: var(--ivory-d); margin-bottom: 36px;
+}
+.dosha-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.dosha-block-title {
+  font-size: 10px; letter-spacing: 2.5px; text-transform: uppercase;
+  color: var(--gold); margin-bottom: 16px;
+}
+.dosha-signs {
+  list-style: none; display: flex; flex-direction: column; gap: 10px;
+}
+.dosha-signs li {
+  font-size: 14px; color: var(--ivory-d); display: flex; gap: 10px; align-items: flex-start;
+}
+.dosha-signs li::before { content: '–'; color: var(--gold); flex-shrink: 0; }
+.dosha-balance-text { font-size: 15px; color: var(--ivory-d); line-height: 1.75; }
+
 /* ═══ GOLD DIVIDER ═══ */
 .gold-line {
   width: 100%; height: 1px;
@@ -654,4 +827,14 @@ footer {
   .h-orbit:nth-child(1) { width: 140px; height: 140px; }
   .h-orbit:nth-child(2) { width: 180px; height: 180px; }
   .h-orbit:nth-child(3) { width: 220px; height: 220px; }
+  .hero-logo-card { padding: 20px 18px; }
+  .hero-logo-card img { max-width: 140px; }
+  .philosophy-grid { grid-template-columns: 1fr; }
+  .philosophy-manifesto-inner { grid-template-columns: 1fr; gap: 28px; }
+  .philosophy-card { padding: 32px 24px; }
+  .philosophy-manifesto { padding: 32px 24px; }
+  .dosha-tabs { flex-direction: column; }
+  .dosha-tab { flex-direction: row; justify-content: flex-start; gap: 16px; }
+  .dosha-panel { grid-template-columns: 1fr; padding: 32px 24px; gap: 32px; }
+  .dosha-two-col { grid-template-columns: 1fr; }
 }

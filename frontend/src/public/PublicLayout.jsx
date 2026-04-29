@@ -3,7 +3,6 @@ import { Outlet, useLocation } from 'react-router-dom';
 import PublicNav from './PublicNav';
 import PublicFooter from './PublicFooter';
 import Chatbot from './chatbot/Chatbot';
-import WhatsAppFloat from './WhatsAppFloat';
 import './styles/public.css';
 
 function ScrollToTop() {
@@ -107,7 +106,6 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       <PublicFooter />
-      <WhatsAppFloat />
       <Chatbot />
     </div>
   );

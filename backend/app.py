@@ -635,16 +635,25 @@ def create_medical_record():
     data = request.get_json()
 
     if not all(key in data for key in ['patient_id', 'chief_complaint', 'diagnosis']):
-        return jsonify({'message': 'Missing required fields'}), 400
+        return jsonify({'message': 'Missing required fields: patient_id, chief_complaint, diagnosis'}), 400
 
-    # Verify patient exists
+    # Verify patient exists (patient_id here is the integer PK)
     patient = Patient.query.get(data['patient_id'])
     if not patient:
-        return jsonify({'message': 'Patient not found'}), 404
+        return jsonify({'message': f'Patient with id {data["patient_id"]} not found'}), 404
+
+    # Resolve doctor_id — user_db_id is set by token_required; add fallback
+    # in case an old JWT token predates the user_db_id addition.
+    doctor_id = request.user_db_id
+    if not doctor_id:
+        u = User.query.filter_by(user_id=request.user_id).first()
+        doctor_id = u.id if u else None
+    if not doctor_id:
+        return jsonify({'message': 'Could not identify the treating doctor. Please log out and back in.'}), 400
 
     record = MedicalRecord(
         patient_id=data['patient_id'],
-        doctor_id=request.user_db_id,
+        doctor_id=doctor_id,
         chief_complaint=data['chief_complaint'],
         previous_medical_history=data.get('previous_medical_history'),
         family_history=data.get('family_history'),
@@ -1074,6 +1083,34 @@ def public_appointment():
     db.session.add(appt)
     db.session.commit()
 
+    # ── Auto-create a patient record if this phone number isn't registered yet ──
+    # This gives the chatbot booking a KY-ID immediately so the doctor can look
+    # them up before the receptionist has a chance to register them manually.
+    auto_patient_id = None
+    try:
+        existing = Patient.query.filter_by(phone=phone).first()
+        if not existing:
+            import random as _rnd
+            date_str = datetime.now().strftime('%Y%m%d')
+            pat_id = f"KY-{date_str}-{_rnd.randint(1000, 9999)}"
+            # Ensure uniqueness in the unlikely case of a collision
+            while Patient.query.filter_by(patient_id=pat_id).first():
+                pat_id = f"KY-{date_str}-{_rnd.randint(1000, 9999)}"
+            new_patient = Patient(
+                patient_id=pat_id,
+                name=name,
+                phone=phone,
+                email=(data.get('email') or '').strip() or None,
+            )
+            db.session.add(new_patient)
+            db.session.commit()
+            auto_patient_id = pat_id
+        else:
+            auto_patient_id = existing.patient_id
+    except Exception as _pe:
+        # Never let patient-creation failure block the booking confirmation
+        pass
+
     # Fire WhatsApp confirmation — never let a send failure break the booking.
     wa_result = send_appointment_confirmation(
         name=name, phone=phone,
@@ -1087,6 +1124,7 @@ def public_appointment():
     return jsonify({
         'message': 'Appointment request received. We will confirm shortly.',
         'id': appt.id,
+        'patient_id': auto_patient_id,   # KY-ID for the patient record
         'whatsapp_sent': appt.whatsapp_sent,
         # Expose a hint so the UI can tell the user what to expect
         'whatsapp_hint': (

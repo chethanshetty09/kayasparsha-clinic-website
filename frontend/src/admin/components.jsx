@@ -85,13 +85,6 @@ export function Login({ onLogin }) {
             {loading ? 'Logging in...' : 'Login'}
           </button>
         </form>
-
-        <div className="login-demo">
-          <p><strong>Demo Credentials:</strong></p>
-          <p>Admin: admin@kayasprasha.com / admin123</p>
-          <p>Doctor: doctor@clinic.com / password</p>
-          <p>Receptionist: reception@clinic.com / password</p>
-        </div>
       </div>
     </div>
   );
@@ -527,188 +520,185 @@ export function PatientRegistration({ user }) {
 
 
 // ==================== MEDICAL FORM COMPONENT ====================
-export function MedicalForm() {
-  const [patientId, setPatientId] = useState('');
-  const [formData, setFormData] = useState({
-    chief_complaint: '',
-    previous_medical_history: '',
-    family_history: '',
-    current_medications: '',
-    examination_findings: '',
-    diagnosis: '',
-    treatment_notes: '',
-    is_follow_up: false,
-    previous_record_id: ''
-  });
+export function MedicalForm({ user }) {
+  const emptyForm = {
+    chief_complaint: '', previous_medical_history: '', family_history: '',
+    current_medications: '', examination_findings: '', diagnosis: '',
+    treatment_notes: '', is_follow_up: false,
+  };
 
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
+  // Patient dropdown
+  const [patients, setPatients]         = useState([]);
+  const [patientsLoading, setPatientsLoading] = useState(true);
+  const [selectedDbId, setSelectedDbId] = useState('');   // integer PK sent to API
+  const [selectedInfo, setSelectedInfo] = useState(null); // full patient obj for display
+
+  const [formData, setFormData] = useState(emptyForm);
+  const [loading, setLoading]   = useState(false);
+  const [message, setMessage]   = useState({ text: '', type: '' });
+
+  useEffect(() => { fetchPatients(); }, []);
+
+  const fetchPatients = async () => {
+    setPatientsLoading(true);
+    try {
+      const res  = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
+      const data = await res.json();
+      setPatients(data.patients || []);
+    } catch (e) {
+      console.error('Failed to load patients', e);
+    } finally {
+      setPatientsLoading(false);
+    }
+  };
+
+  const handlePatientSelect = (e) => {
+    const dbId = e.target.value;
+    setSelectedDbId(dbId);
+    setSelectedInfo(patients.find(p => String(p.id) === dbId) || null);
+  };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value
-    }));
+    setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
+  };
+
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!selectedDbId) { showMsg('Please select a patient.', 'error'); return; }
     setLoading(true);
-
     try {
-      // Get patient ID
-      const patientResponse = await fetch(`${API_URL}/patients`, {
-        headers: getAuthHeader()
-      });
-      const patientsData = await patientResponse.json();
-      const selectedPatient = patientsData.patients.find(p => p.patient_id === patientId);
-
-      if (!selectedPatient) {
-        setMessage('Patient not found');
-        setLoading(false);
-        return;
-      }
-
-      const response = await fetch(`${API_URL}/medical-records`, {
+      const res  = await fetch(`${API_URL}/medical-records`, {
         method: 'POST',
         headers: getAuthHeader(),
-        body: JSON.stringify({
-          patient_id: selectedPatient.id,
-          ...formData
-        })
+        body: JSON.stringify({ patient_id: parseInt(selectedDbId), ...formData })
       });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        setMessage('Medical record created successfully!');
-        setFormData({
-          chief_complaint: '', previous_medical_history: '', family_history: '',
-          current_medications: '', examination_findings: '', diagnosis: '',
-          treatment_notes: '', is_follow_up: false, previous_record_id: ''
-        });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`Medical record saved for ${selectedInfo?.name || 'patient'}! Record ID: ${data.record?.id}`);
+        setFormData(emptyForm);
+        setSelectedDbId('');
+        setSelectedInfo(null);
       } else {
-        setMessage(`Error: ${data.message}`);
+        showMsg(data.message || 'Failed to save medical record.', 'error');
       }
-    } catch (error) {
-      setMessage('Error creating medical record');
+    } catch (err) {
+      showMsg('Network error. Please try again.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="page-container">
-      <h2>Fill Medical Form</h2>
+    <div className="page-container" style={{ maxWidth: 860 }}>
+      <h2 style={{ marginBottom: 6 }}>Medical Form</h2>
+      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
+        Select a patient from the dropdown, fill in clinical details, then save.
+      </p>
+
+      {message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ marginBottom: 20 }}>
+          {message.text}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="medical-form">
-        <div className="form-group">
-          <label>Patient ID *</label>
-          <input
-            type="text"
-            value={patientId}
-            onChange={(e) => setPatientId(e.target.value)}
-            placeholder="Enter Patient ID (e.g., KY-20240101-1234)"
-            required
-          />
+
+        {/* ── PATIENT SELECTOR ── */}
+        <div className="form-group" style={{ marginBottom: 8 }}>
+          <label style={{ fontWeight: 600 }}>Select Patient *</label>
+          {patientsLoading ? (
+            <p style={{ color: '#64748b', fontSize: 13 }}>Loading patient list…</p>
+          ) : patients.length === 0 ? (
+            <p style={{ color: '#dc2626', fontSize: 13 }}>No registered patients found. Please register a patient first.</p>
+          ) : (
+            <select
+              value={selectedDbId}
+              onChange={handlePatientSelect}
+              required
+              style={{ width: '100%', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#1a1a1a', background: '#ffffff' }}
+            >
+              <option value="">— Choose a patient —</option>
+              {patients.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.patient_id} — {p.name}{p.age ? ` (${p.age}y` : ''}{p.sex ? `, ${p.sex})` : p.age ? ')' : ''}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
+        {/* Selected patient info strip */}
+        {selectedInfo && (
+          <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '10px 16px', marginBottom: 24, fontSize: 13, display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+            <span>📋 <strong>{selectedInfo.patient_id}</strong></span>
+            <span>👤 {selectedInfo.name}</span>
+            {selectedInfo.age && <span>🎂 {selectedInfo.age} yrs</span>}
+            {selectedInfo.sex && <span>⚥ {selectedInfo.sex}</span>}
+            {selectedInfo.phone && <span>📞 {selectedInfo.phone}</span>}
+            {selectedInfo.blood_group && <span>🩸 {selectedInfo.blood_group}</span>}
+          </div>
+        )}
+
+        {/* ── CLINICAL FIELDS ── */}
         <div className="form-group">
           <label>Chief Complaint *</label>
-          <textarea
-            name="chief_complaint"
-            value={formData.chief_complaint}
-            onChange={handleChange}
-            placeholder="Main complaint of the patient"
-            rows="3"
-            required
-          />
+          <textarea name="chief_complaint" value={formData.chief_complaint} onChange={handleChange}
+            placeholder="Main reason for today's visit" rows="3" required />
         </div>
 
-        <div className="form-group">
-          <label>Previous Medical History</label>
-          <textarea
-            name="previous_medical_history"
-            value={formData.previous_medical_history}
-            onChange={handleChange}
-            placeholder="Any past illnesses or treatments"
-            rows="3"
-          />
+        <div className="form-row">
+          <div className="form-group">
+            <label>Previous Medical History</label>
+            <textarea name="previous_medical_history" value={formData.previous_medical_history} onChange={handleChange}
+              placeholder="Past illnesses, surgeries, hospitalizations" rows="3" />
+          </div>
+          <div className="form-group">
+            <label>Family History</label>
+            <textarea name="family_history" value={formData.family_history} onChange={handleChange}
+              placeholder="Hereditary conditions in family" rows="3" />
+          </div>
         </div>
 
-        <div className="form-group">
-          <label>Family History</label>
-          <textarea
-            name="family_history"
-            value={formData.family_history}
-            onChange={handleChange}
-            placeholder="Any family diseases or history"
-            rows="3"
-          />
-        </div>
-
-        <div className="form-group">
-          <label>Current Medications</label>
-          <textarea
-            name="current_medications"
-            value={formData.current_medications}
-            onChange={handleChange}
-            placeholder="List current medications"
-            rows="3"
-          />
-        </div>
-
-        <div className="form-group">
-          <label>Examination Findings</label>
-          <textarea
-            name="examination_findings"
-            value={formData.examination_findings}
-            onChange={handleChange}
-            placeholder="Physical examination results"
-            rows="3"
-          />
+        <div className="form-row">
+          <div className="form-group">
+            <label>Current Medications</label>
+            <textarea name="current_medications" value={formData.current_medications} onChange={handleChange}
+              placeholder="Ongoing medications, supplements" rows="3" />
+          </div>
+          <div className="form-group">
+            <label>Examination Findings</label>
+            <textarea name="examination_findings" value={formData.examination_findings} onChange={handleChange}
+              placeholder="Pulse (Nadi), tongue, eyes, physical exam" rows="3" />
+          </div>
         </div>
 
         <div className="form-group">
           <label>Diagnosis *</label>
-          <textarea
-            name="diagnosis"
-            value={formData.diagnosis}
-            onChange={handleChange}
-            placeholder="Final diagnosis"
-            rows="3"
-            required
-          />
+          <textarea name="diagnosis" value={formData.diagnosis} onChange={handleChange}
+            placeholder="Ayurvedic and/or clinical diagnosis" rows="3" required />
         </div>
 
         <div className="form-group">
-          <label>Treatment Notes</label>
-          <textarea
-            name="treatment_notes"
-            value={formData.treatment_notes}
-            onChange={handleChange}
-            placeholder="Treatment plan and recommendations"
-            rows="3"
-          />
+          <label>Treatment Plan / Notes</label>
+          <textarea name="treatment_notes" value={formData.treatment_notes} onChange={handleChange}
+            placeholder="Therapies prescribed, oils to use, duration, lifestyle guidance" rows="4" />
         </div>
 
-        <div className="form-group checkbox">
-          <input
-            type="checkbox"
-            name="is_follow_up"
-            checked={formData.is_follow_up}
-            onChange={handleChange}
-          />
-          <label>This is a follow-up visit</label>
+        <div className="form-group checkbox" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <input type="checkbox" name="is_follow_up" id="is_follow_up" checked={formData.is_follow_up} onChange={handleChange} />
+          <label htmlFor="is_follow_up" style={{ fontWeight: 400, cursor: 'pointer' }}>This is a follow-up visit</label>
         </div>
 
-        <button type="submit" disabled={loading} className="btn btn-primary">
-          {loading ? 'Saving...' : 'Save Medical Record'}
+        <button type="submit" disabled={loading || !selectedDbId} className="btn btn-primary" style={{ marginTop: 8 }}>
+          {loading ? 'Saving…' : '💾 Save Medical Record'}
         </button>
       </form>
-
-      {message && <div className="message">{message}</div>}
     </div>
   );
 }

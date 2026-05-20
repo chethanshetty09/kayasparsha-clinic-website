@@ -109,6 +109,8 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
       <div className="navbar-menu">
         <button onClick={() => setCurrentPage('dashboard')} className="nav-btn">Dashboard</button>
 
+        <button onClick={() => setCurrentPage('appointments')} className="nav-btn">📅 Appointments</button>
+
         {(user.role === 'receptionist' || user.role === 'admin') && (
           <button onClick={() => setCurrentPage('register-patient')} className="nav-btn">Register Patient</button>
         )}
@@ -126,7 +128,7 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
 
         {user.role === 'admin' && (
           <>
-            <button onClick={() => setCurrentPage('services')} className="nav-btn">Manage Services</button>
+            <button onClick={() => setCurrentPage('services')} className="nav-btn">Services</button>
             <button onClick={() => setCurrentPage('reports')} className="nav-btn">Reports</button>
             <button onClick={() => setCurrentPage('users')} className="nav-btn">👥 Users</button>
           </>
@@ -143,88 +145,169 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
 
 
 // ==================== DASHBOARD COMPONENT ====================
+const STATUS_COLORS = {
+  new:       { bg: '#eff6ff', color: '#1d4ed8', label: '🆕 New' },
+  contacted: { bg: '#fefce8', color: '#b45309', label: '📞 Contacted' },
+  booked:    { bg: '#f0fdf4', color: '#15803d', label: '✅ Booked' },
+  cancelled: { bg: '#fef2f2', color: '#b91c1c', label: '❌ Cancelled' },
+};
+
 export function Dashboard({ user, setCurrentPage }) {
-  const [stats, setStats] = useState({
-    totalPatients: 0,
-    todayAppointments: 0,
-    pendingInvoices: 0,
-    totalRevenue: 0
-  });
+  const [stats, setStats]         = useState({ total_patients: 0, new_enquiries: 0, today_appointments: 0, pending_invoices: 0, recent_patients: [] });
+  const [enquiries, setEnquiries] = useState([]);
+  const [loadingStats, setLoadingStats] = useState(true);
+  const [updatingId, setUpdatingId]     = useState(null);
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
+  useEffect(() => { fetchAll(); }, []);
 
-  const fetchStats = async () => {
+  const fetchAll = async () => {
+    setLoadingStats(true);
     try {
-      const response = await fetch(`${API_URL}/patients`, {
-        headers: getAuthHeader()
-      });
-      const data = await response.json();
-      setStats(prev => ({ ...prev, totalPatients: data.count || 0 }));
-    } catch (error) {
-      console.error('Error fetching stats:', error);
+      const [sRes, aRes] = await Promise.all([
+        fetch(`${API_URL}/stats`,        { headers: getAuthHeader() }),
+        fetch(`${API_URL}/appointments?status=new`, { headers: getAuthHeader() }),
+      ]);
+      const sData = await sRes.json();
+      const aData = await aRes.json();
+      setStats(sData);
+      setEnquiries(aData.appointments || []);
+    } catch (e) {
+      console.error('Dashboard fetch error', e);
+    } finally {
+      setLoadingStats(false);
     }
   };
 
+  const updateStatus = async (id, status) => {
+    setUpdatingId(id);
+    try {
+      await fetch(`${API_URL}/appointments/${id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ status }),
+      });
+      fetchAll();
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const fmtDate = (iso) => iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+  const TH = ({ children, w }) => <th style={{ padding: '9px 12px', fontWeight: 600, background: '#f1f5f9', textAlign: 'left', whiteSpace: 'nowrap', width: w }}>{children}</th>;
+  const TD = ({ children, style }) => <td style={{ padding: '9px 12px', borderBottom: '1px solid #e2e8f0', verticalAlign: 'middle', ...style }}>{children}</td>;
+
   return (
-    <div className="dashboard">
-      <h2>Welcome, {user.name}!</h2>
+    <div className="dashboard" style={{ padding: '24px 28px' }}>
+      <h2 style={{ marginBottom: 6 }}>Welcome, {user.name}!</h2>
+      <p style={{ color: '#64748b', marginBottom: 28, fontSize: 14 }}>Here's what's happening at the clinic today.</p>
 
-      <div className="dashboard-stats">
-        <div className="stat-card">
+      {/* ── STAT CARDS ── */}
+      <div className="dashboard-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))', gap: 16, marginBottom: 36 }}>
+        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setCurrentPage('register-patient')}>
           <h3>Total Patients</h3>
-          <p className="stat-value">{stats.totalPatients}</p>
+          <p className="stat-value">{loadingStats ? '…' : stats.total_patients}</p>
         </div>
-
-        {(user.role === 'doctor' || user.role === 'admin') && (
-          <div className="stat-card">
-            <h3>Today's Appointments</h3>
-            <p className="stat-value">{stats.todayAppointments}</p>
-          </div>
-        )}
-
+        <div className="stat-card" style={{ cursor: 'pointer', borderTop: '3px solid #1d4ed8' }} onClick={() => setCurrentPage('appointments')}>
+          <h3>New Enquiries</h3>
+          <p className="stat-value" style={{ color: '#1d4ed8' }}>{loadingStats ? '…' : stats.new_enquiries}</p>
+          <p style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>Via website / chatbot</p>
+        </div>
+        <div className="stat-card">
+          <h3>Today's Bookings</h3>
+          <p className="stat-value">{loadingStats ? '…' : stats.today_appointments}</p>
+        </div>
         {(user.role === 'receptionist' || user.role === 'admin') && (
-          <div className="stat-card">
+          <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setCurrentPage('invoices')}>
             <h3>Pending Invoices</h3>
-            <p className="stat-value">{stats.pendingInvoices}</p>
-          </div>
-        )}
-
-        {user.role === 'admin' && (
-          <div className="stat-card">
-            <h3>Total Revenue</h3>
-            <p className="stat-value">₹{stats.totalRevenue}</p>
+            <p className="stat-value" style={{ color: '#dc2626' }}>{loadingStats ? '…' : stats.pending_invoices}</p>
           </div>
         )}
       </div>
 
-      <div className="dashboard-actions">
-        <h3>Quick Actions</h3>
-        <div className="action-buttons">
-          {(user.role === 'receptionist' || user.role === 'admin') && (
-            <button onClick={() => setCurrentPage('register-patient')} className="action-btn">
-              ➕ Register New Patient
-            </button>
-          )}
+      {/* ── NEW WEBSITE ENQUIRIES ── */}
+      <div style={{ marginBottom: 40 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}>🆕 New Website / Chatbot Enquiries</h3>
+          <button className="btn" style={{ fontSize: 13 }} onClick={() => setCurrentPage('appointments')}>View All Appointments →</button>
+        </div>
+        {enquiries.length === 0 && !loadingStats ? (
+          <p style={{ color: '#64748b', padding: '16px 0' }}>No new enquiries — you're all caught up! 🎉</p>
+        ) : (
+          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <TH>Name</TH><TH>Phone</TH><TH>Service Requested</TH><TH>Preferred Date/Time</TH><TH>Received</TH><TH>Action</TH>
+                </tr>
+              </thead>
+              <tbody>
+                {enquiries.map(a => (
+                  <tr key={a.id} style={{ background: '#fff' }}>
+                    <TD style={{ fontWeight: 500 }}>{a.name}</TD>
+                    <TD><a href={`tel:${a.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{a.phone}</a></TD>
+                    <TD>{a.service || '—'}</TD>
+                    <TD>{a.preferred_date || '—'}</TD>
+                    <TD style={{ fontSize: 12, color: '#64748b' }}>{fmtDate(a.created_at)}</TD>
+                    <TD>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button onClick={() => updateStatus(a.id, 'contacted')} disabled={updatingId === a.id}
+                          className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#fefce8', color: '#b45309', border: '1px solid #d97706' }}>
+                          📞 Contacted
+                        </button>
+                        <button onClick={() => updateStatus(a.id, 'booked')} disabled={updatingId === a.id}
+                          className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#f0fdf4', color: '#15803d', border: '1px solid #16a34a' }}>
+                          ✅ Booked
+                        </button>
+                      </div>
+                    </TD>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
-          {(user.role === 'doctor' || user.role === 'admin') && (
-            <>
-              <button onClick={() => setCurrentPage('medical-form')} className="action-btn">
-                📋 Fill Medical Form
-              </button>
-              <button onClick={() => setCurrentPage('prescriptions')} className="action-btn">
-                💊 View Prescriptions
-              </button>
-            </>
-          )}
-
+      {/* ── RECENT PATIENTS ── */}
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}>👥 Recent Patients</h3>
           {(user.role === 'receptionist' || user.role === 'admin') && (
-            <button onClick={() => setCurrentPage('invoices')} className="action-btn">
-              💰 Create Invoice
-            </button>
+            <button className="btn btn-primary" style={{ fontSize: 13 }} onClick={() => setCurrentPage('register-patient')}>➕ Register New Patient</button>
           )}
         </div>
+        {!loadingStats && stats.recent_patients.length === 0 ? (
+          <p style={{ color: '#64748b' }}>No patients registered yet.</p>
+        ) : (
+          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <TH>Patient ID</TH><TH>Name</TH><TH>Age / Sex</TH><TH>Phone</TH><TH>Registered On</TH><TH>Action</TH>
+                </tr>
+              </thead>
+              <tbody>
+                {(stats.recent_patients || []).map(p => (
+                  <tr key={p.id} style={{ background: '#fff' }}>
+                    <TD>
+                      <code style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: 4, fontSize: 13, fontWeight: 600, color: '#1d4ed8' }}>{p.patient_id}</code>
+                    </TD>
+                    <TD style={{ fontWeight: 500 }}>{p.name}</TD>
+                    <TD style={{ color: '#475569' }}>{p.age ? `${p.age} yrs` : '—'}{p.sex ? ` / ${p.sex}` : ''}</TD>
+                    <TD><a href={`tel:${p.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{p.phone}</a></TD>
+                    <TD style={{ fontSize: 12, color: '#64748b' }}>{fmtDate(p.created_at)}</TD>
+                    <TD>
+                      {(user.role === 'doctor' || user.role === 'admin') && (
+                        <button className="btn" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setCurrentPage('medical-form')}>📋 Medical Form</button>
+                      )}
+                    </TD>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -232,24 +315,32 @@ export function Dashboard({ user, setCurrentPage }) {
 
 
 // ==================== PATIENT REGISTRATION COMPONENT ====================
-export function PatientRegistration() {
-  const [formData, setFormData] = useState({
-    name: '',
-    sex: '',
-    age: '',
-    phone: '',
-    email: '',
-    address: '',
-    city: '',
-    state: '',
-    pincode: '',
-    blood_group: '',
-    allergies: ''
-  });
+export function PatientRegistration({ user }) {
+  const emptyForm = { name: '', sex: '', age: '', phone: '', email: '', address: '', city: '', state: '', pincode: '', blood_group: '', allergies: '' };
+  const [formData, setFormData] = useState(emptyForm);
+  const [loading, setLoading]   = useState(false);
+  const [message, setMessage]   = useState('');
+  const [lastPatientId, setLastPatientId] = useState('');
 
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-  const [generatedPatientId, setGeneratedPatientId] = useState('');
+  // Patient list state
+  const [patients, setPatients] = useState([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [search, setSearch] = useState('');
+
+  useEffect(() => { fetchPatients(); }, []);
+
+  const fetchPatients = async () => {
+    setListLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
+      const data = await res.json();
+      setPatients(data.patients || []);
+    } catch (e) {
+      console.error('Failed to load patients', e);
+    } finally {
+      setListLoading(false);
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -259,51 +350,73 @@ export function PatientRegistration() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-
+    setMessage('');
     try {
       const response = await fetch(`${API_URL}/patients`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify(formData)
       });
-
       const data = await response.json();
-
       if (response.ok) {
-        setGeneratedPatientId(data.patient.patient_id);
-        setMessage(`Patient registered successfully! ID: ${data.patient.patient_id}`);
-        setFormData({
-          name: '', sex: '', age: '', phone: '', email: '', address: '',
-          city: '', state: '', pincode: '', blood_group: '', allergies: ''
-        });
+        setLastPatientId(data.patient.patient_id);
+        setMessage('success');
+        setFormData(emptyForm);
+        fetchPatients(); // refresh list
       } else {
-        setMessage(`Error: ${data.message}`);
+        setMessage(data.message || 'Error registering patient');
       }
     } catch (error) {
-      setMessage('Error registering patient');
+      setMessage('Network error. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
+  const filtered = patients.filter(p =>
+    p.name.toLowerCase().includes(search.toLowerCase()) ||
+    p.patient_id.toLowerCase().includes(search.toLowerCase()) ||
+    (p.phone || '').includes(search)
+  );
+
+  const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
   return (
-    <div className="page-container">
-      <h2>Patient Registration</h2>
+    <div className="page-container" style={{ maxWidth: 1100 }}>
+
+      {/* ── CLARIFICATION BANNER ── */}
+      <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '12px 16px', marginBottom: 24, fontSize: 13, color: '#1e40af' }}>
+        <strong>📋 Register Patient vs Book Appointment</strong><br />
+        <span style={{ color: '#1e3a8a' }}>
+          <b>Register Patient</b> creates a permanent medical record with a unique KY-ID — do this once for every new patient visiting the clinic.<br />
+          <b>Appointments</b> (from the website chatbot or enquiry form) are managed separately under the <b>📅 Appointments</b> tab. Once contacted, you can mark them as Booked and register them as a patient here.
+        </span>
+      </div>
+
+      <h2 style={{ marginBottom: 20 }}>Register New Patient</h2>
+
+      {message === 'success' && (
+        <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '14px 18px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ fontSize: 22 }}>✅</span>
+          <div>
+            <strong style={{ color: '#15803d' }}>Patient registered successfully!</strong>
+            <div style={{ marginTop: 4 }}>
+              Patient ID: <code style={{ background: '#dcfce7', padding: '2px 10px', borderRadius: 4, fontWeight: 700, fontSize: 15, color: '#166534' }}>{lastPatientId}</code>
+              <span style={{ color: '#64748b', fontSize: 12, marginLeft: 10 }}>Use this ID for medical records and invoices</span>
+            </div>
+          </div>
+        </div>
+      )}
+      {message && message !== 'success' && (
+        <div className="error-message" style={{ marginBottom: 16 }}>{message}</div>
+      )}
 
       <form onSubmit={handleSubmit} className="patient-form">
         <div className="form-row">
           <div className="form-group">
-            <label>Name *</label>
-            <input
-              type="text"
-              name="name"
-              value={formData.name}
-              onChange={handleChange}
-              required
-              placeholder="Full name"
-            />
+            <label>Full Name *</label>
+            <input type="text" name="name" value={formData.name} onChange={handleChange} required placeholder="Patient's full name" />
           </div>
-
           <div className="form-group">
             <label>Sex</label>
             <select name="sex" value={formData.sex} onChange={handleChange}>
@@ -313,55 +426,26 @@ export function PatientRegistration() {
               <option value="other">Other</option>
             </select>
           </div>
-
           <div className="form-group">
             <label>Age</label>
-            <input
-              type="number"
-              name="age"
-              value={formData.age}
-              onChange={handleChange}
-              placeholder="Age"
-            />
+            <input type="number" name="age" value={formData.age} onChange={handleChange} placeholder="Age in years" min="0" max="120" />
           </div>
         </div>
 
         <div className="form-row">
           <div className="form-group">
             <label>Phone *</label>
-            <input
-              type="tel"
-              name="phone"
-              value={formData.phone}
-              onChange={handleChange}
-              required
-              placeholder="Phone number"
-            />
+            <input type="tel" name="phone" value={formData.phone} onChange={handleChange} required placeholder="+91 XXXXX XXXXX" />
           </div>
-
           <div className="form-group">
             <label>Email</label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              placeholder="Email"
-            />
+            <input type="email" name="email" value={formData.email} onChange={handleChange} placeholder="patient@email.com" />
           </div>
-
           <div className="form-group">
             <label>Blood Group</label>
             <select name="blood_group" value={formData.blood_group} onChange={handleChange}>
               <option value="">Select</option>
-              <option value="O+">O+</option>
-              <option value="O-">O-</option>
-              <option value="A+">A+</option>
-              <option value="A-">A-</option>
-              <option value="B+">B+</option>
-              <option value="B-">B-</option>
-              <option value="AB+">AB+</option>
-              <option value="AB-">AB-</option>
+              {['O+','O-','A+','A-','B+','B-','AB+','AB-'].map(b => <option key={b}>{b}</option>)}
             </select>
           </div>
         </div>
@@ -369,80 +453,74 @@ export function PatientRegistration() {
         <div className="form-row">
           <div className="form-group">
             <label>Address</label>
-            <input
-              type="text"
-              name="address"
-              value={formData.address}
-              onChange={handleChange}
-              placeholder="Address"
-            />
+            <input type="text" name="address" value={formData.address} onChange={handleChange} placeholder="Street address" />
           </div>
-
           <div className="form-group">
             <label>City</label>
-            <input
-              type="text"
-              name="city"
-              value={formData.city}
-              onChange={handleChange}
-              placeholder="City"
-            />
+            <input type="text" name="city" value={formData.city} onChange={handleChange} placeholder="City" />
           </div>
-
           <div className="form-group">
-            <label>State</label>
-            <input
-              type="text"
-              name="state"
-              value={formData.state}
-              onChange={handleChange}
-              placeholder="State"
-            />
+            <label>Pincode</label>
+            <input type="text" name="pincode" value={formData.pincode} onChange={handleChange} placeholder="560060" />
           </div>
         </div>
 
-        <div className="form-row">
-          <div className="form-group">
-            <label>Pincode</label>
-            <input
-              type="text"
-              name="pincode"
-              value={formData.pincode}
-              onChange={handleChange}
-              placeholder="Pincode"
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Allergies</label>
-            <textarea
-              name="allergies"
-              value={formData.allergies}
-              onChange={handleChange}
-              placeholder="Any allergies?"
-              rows="3"
-            />
-          </div>
+        <div className="form-group">
+          <label>Known Allergies</label>
+          <textarea name="allergies" value={formData.allergies} onChange={handleChange} placeholder="List any known allergies or leave blank" rows="2" />
         </div>
 
         <button type="submit" disabled={loading} className="btn btn-primary">
-          {loading ? 'Registering...' : 'Register Patient'}
+          {loading ? 'Registering…' : '✅ Register Patient'}
         </button>
       </form>
 
-      {message && (
-        <div className={`message ${generatedPatientId ? 'success' : 'error'}`}>
-          {message}
+      {/* ── ALL PATIENTS LIST ── */}
+      <div style={{ marginTop: 40 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+          <h3 style={{ margin: 0 }}>All Registered Patients ({patients.length})</h3>
+          <input
+            type="text"
+            placeholder="Search by name, ID or phone…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{ padding: '8px 14px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, width: 260, color: '#1a1a1a', background: '#ffffff' }}
+          />
         </div>
-      )}
 
-      {generatedPatientId && (
-        <div className="success-box">
-          <h3>✓ Registration Successful</h3>
-          <p>Patient ID: <strong>{generatedPatientId}</strong></p>
-          <p>Use this ID to file medical records and generate invoices</p>
-        </div>
-      )}
+        {listLoading ? (
+          <p style={{ color: '#64748b' }}>Loading patients…</p>
+        ) : filtered.length === 0 ? (
+          <p style={{ color: '#64748b' }}>{search ? 'No patients match your search.' : 'No patients registered yet.'}</p>
+        ) : (
+          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#f1f5f9' }}>
+                  {['Patient ID','Name','Age / Sex','Phone','Email','Blood Grp','Registered'].map(h => (
+                    <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', whiteSpace: 'nowrap', fontSize: 13 }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map(p => (
+                  <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '9px 12px' }}>
+                      <code style={{ background: '#eff6ff', padding: '2px 8px', borderRadius: 4, fontWeight: 700, fontSize: 12, color: '#1d4ed8' }}>{p.patient_id}</code>
+                    </td>
+                    <td style={{ padding: '9px 12px', fontWeight: 500 }}>{p.name}</td>
+                    <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{p.age ? `${p.age}y` : '—'}{p.sex ? ` / ${p.sex}` : ''}</td>
+                    <td style={{ padding: '9px 12px' }}><a href={`tel:${p.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{p.phone}</a></td>
+                    <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{p.email || '—'}</td>
+                    <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{p.blood_group || '—'}</td>
+                    <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 12 }}>{fmtDate(p.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1330,6 +1408,193 @@ export function UserManagement() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+
+// ==================== APPOINTMENTS PAGE ====================
+export function AppointmentsPage({ user }) {
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [activeTab, setActiveTab]       = useState('all');
+  const [updatingId, setUpdatingId]     = useState(null);
+  const [message, setMessage]           = useState('');
+
+  useEffect(() => { fetchAppointments(); }, [activeTab]);
+
+  const fetchAppointments = async () => {
+    setLoading(true);
+    try {
+      const url = activeTab === 'all'
+        ? `${API_URL}/appointments`
+        : `${API_URL}/appointments?status=${activeTab}`;
+      const res  = await fetch(url, { headers: getAuthHeader() });
+      const data = await res.json();
+      setAppointments(data.appointments || []);
+    } catch (e) {
+      console.error('Failed to load appointments', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateStatus = async (id, status) => {
+    setUpdatingId(id);
+    try {
+      const res = await fetch(`${API_URL}/appointments/${id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`Status updated to "${status}"`);
+        fetchAppointments();
+      } else {
+        showMsg(data.message || 'Update failed', 'error');
+      }
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage(''), 3500);
+  };
+
+  const fmtDate = (iso) => iso
+    ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '—';
+
+  const TABS = [
+    { key: 'all',       label: 'All' },
+    { key: 'new',       label: '🆕 New' },
+    { key: 'contacted', label: '📞 Contacted' },
+    { key: 'booked',    label: '✅ Booked' },
+    { key: 'cancelled', label: '❌ Cancelled' },
+  ];
+
+  const STATUS_STYLE = {
+    new:       { background: '#eff6ff', color: '#1d4ed8' },
+    contacted: { background: '#fefce8', color: '#b45309' },
+    booked:    { background: '#f0fdf4', color: '#15803d' },
+    cancelled: { background: '#fef2f2', color: '#b91c1c' },
+  };
+
+  return (
+    <div className="page-container" style={{ maxWidth: 1200 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2 style={{ margin: 0 }}>📅 Appointments</h2>
+          <p style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>
+            All enquiries from the website contact form and the booking chatbot.
+          </p>
+        </div>
+        <button className="btn" style={{ fontSize: 13 }} onClick={fetchAppointments}>🔄 Refresh</button>
+      </div>
+
+      {/* Info box */}
+      <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '10px 16px', marginBottom: 20, fontSize: 13, color: '#166534' }}>
+        <strong>How it works:</strong> Patients booking via the website chatbot or contact form appear here as <b>New</b>.
+        Mark as <b>Contacted</b> once you've called them, then <b>Booked</b> after confirming — then register them as a patient using the <b>Register Patient</b> page.
+      </div>
+
+      {message && message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ marginBottom: 14 }}>{message.text}</div>
+      )}
+
+      {/* Status filter tabs */}
+      <div style={{ display: 'flex', gap: 0, marginBottom: 20, borderBottom: '2px solid #e2e8f0' }}>
+        {TABS.map(t => (
+          <button
+            key={t.key}
+            onClick={() => setActiveTab(t.key)}
+            style={{
+              padding: '9px 18px',
+              border: 'none',
+              background: 'transparent',
+              cursor: 'pointer',
+              fontWeight: activeTab === t.key ? 600 : 400,
+              color: activeTab === t.key ? '#1d4ed8' : '#64748b',
+              borderBottom: activeTab === t.key ? '2px solid #1d4ed8' : '2px solid transparent',
+              fontSize: 13,
+              marginBottom: -2,
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <p style={{ color: '#64748b' }}>Loading appointments…</p>
+      ) : appointments.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
+          <div style={{ fontSize: 48, marginBottom: 12 }}>📭</div>
+          <p style={{ fontSize: 15 }}>No appointments in this category.</p>
+        </div>
+      ) : (
+        <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc' }}>
+                {['#','Name','Phone','Service Requested','Preferred Date/Time','Received','Status','Actions'].map(h => (
+                  <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', fontSize: 13, whiteSpace: 'nowrap' }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {appointments.map((a, i) => (
+                <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
+                  <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 12 }}>{a.id}</td>
+                  <td style={{ padding: '9px 12px', fontWeight: 500 }}>{a.name}</td>
+                  <td style={{ padding: '9px 12px' }}>
+                    <a href={`tel:${a.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{a.phone}</a>
+                  </td>
+                  <td style={{ padding: '9px 12px', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={a.service}>{a.service || '—'}</td>
+                  <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#475569', fontSize: 13 }}>{a.preferred_date || '—'}</td>
+                  <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 12, whiteSpace: 'nowrap' }}>{fmtDate(a.created_at)}</td>
+                  <td style={{ padding: '9px 12px' }}>
+                    <span style={{ ...STATUS_STYLE[a.status] || {}, padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600 }}>
+                      {a.status}
+                    </span>
+                  </td>
+                  <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                    {(user.role === 'admin' || user.role === 'receptionist') && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {a.status === 'new' && (
+                          <button onClick={() => updateStatus(a.id, 'contacted')} disabled={updatingId === a.id}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fefce8', color: '#b45309', border: '1px solid #d97706' }}>
+                            📞 Contacted
+                          </button>
+                        )}
+                        {(a.status === 'new' || a.status === 'contacted') && (
+                          <button onClick={() => updateStatus(a.id, 'booked')} disabled={updatingId === a.id}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#f0fdf4', color: '#15803d', border: '1px solid #16a34a' }}>
+                            ✅ Booked
+                          </button>
+                        )}
+                        {a.status !== 'cancelled' && (
+                          <button onClick={() => updateStatus(a.id, 'cancelled')} disabled={updatingId === a.id}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5' }}>
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <p style={{ marginTop: 16, color: '#94a3b8', fontSize: 12 }}>
+        Total: {appointments.length} appointment{appointments.length !== 1 ? 's' : ''}
+      </p>
     </div>
   );
 }

@@ -877,6 +877,73 @@ def get_invoice(invoice_id):
     return jsonify(invoice.to_dict()), 200
 
 
+# ====================== DASHBOARD STATS ======================
+
+@app.route('/api/stats', methods=['GET'])
+@token_required
+def get_stats():
+    """Dashboard statistics for all roles"""
+    from datetime import date
+    today = date.today()
+
+    total_patients = Patient.query.count()
+    new_enquiries  = PublicAppointment.query.filter_by(status='new').count()
+    today_appts    = PublicAppointment.query.filter(
+        db.func.date(PublicAppointment.created_at) == today
+    ).count()
+    pending_invoices = Invoice.query.filter_by(payment_status='pending').count()
+
+    recent_patients = (
+        Patient.query.order_by(Patient.created_at.desc()).limit(8).all()
+    )
+
+    return jsonify({
+        'total_patients':    total_patients,
+        'new_enquiries':     new_enquiries,
+        'today_appointments': today_appts,
+        'pending_invoices':  pending_invoices,
+        'recent_patients':   [p.to_dict() for p in recent_patients],
+    }), 200
+
+
+# ====================== STAFF-SIDE PUBLIC APPOINTMENT MANAGEMENT ======================
+
+@app.route('/api/appointments', methods=['GET'])
+@token_required
+@role_required(['admin', 'receptionist', 'doctor'])
+def list_public_appointments_staff():
+    """List all website/chatbot appointment requests for staff view"""
+    status_filter = request.args.get('status')
+    query = PublicAppointment.query
+    if status_filter and status_filter != 'all':
+        query = query.filter_by(status=status_filter)
+    appointments = query.order_by(PublicAppointment.created_at.desc()).all()
+    return jsonify({
+        'appointments': [a.to_dict() for a in appointments],
+        'count': len(appointments)
+    }), 200
+
+
+@app.route('/api/appointments/<int:appt_id>', methods=['PUT'])
+@token_required
+@role_required(['admin', 'receptionist'])
+def update_public_appointment_status(appt_id):
+    """Update the status of a website/chatbot appointment request"""
+    appt = PublicAppointment.query.get(appt_id)
+    if not appt:
+        return jsonify({'message': 'Appointment not found'}), 404
+
+    data = request.get_json() or {}
+    valid_statuses = ['new', 'contacted', 'booked', 'cancelled']
+    if 'status' in data:
+        if data['status'] not in valid_statuses:
+            return jsonify({'message': f'Invalid status. Must be: {", ".join(valid_statuses)}'}), 400
+        appt.status = data['status']
+
+    db.session.commit()
+    return jsonify({'message': 'Appointment updated', 'appointment': appt.to_dict()}), 200
+
+
 # Health Check
 @app.route('/api/health', methods=['GET'])
 def health_check():

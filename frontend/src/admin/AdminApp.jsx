@@ -11,6 +11,7 @@ import {
   Login,
   Dashboard,
   PatientRegistration,
+  AppointmentsPage,
   MedicalForm,
   PrescriptionView,
   InvoiceGenerator,
@@ -34,6 +35,7 @@ export default function AdminApp() {
     const pageMap = {
       '': 'dashboard',
       dashboard: 'dashboard',
+      appointments: 'appointments',
       patients: 'register-patient',
       'medical-records': 'medical-form',
       prescriptions: 'prescriptions',
@@ -81,6 +83,7 @@ export default function AdminApp() {
   const goToPage = (page) => {
     const urlMap = {
       dashboard: '/admin/dashboard',
+      appointments: '/admin/appointments',
       'register-patient': '/admin/patients',
       'medical-form': '/admin/medical-records',
       prescriptions: '/admin/prescriptions',
@@ -104,7 +107,8 @@ export default function AdminApp() {
     <div className="app">
       <Navbar user={user} onLogout={handleLogout} setCurrentPage={goToPage} />
       <div className="app-content">
-        {currentPage === 'dashboard' && <Dashboard user={user} setCurrentPage={goToPage} />}
+        {currentPage === 'dashboard'    && <Dashboard user={user} setCurrentPage={goToPage} />}
+        {currentPage === 'appointments' && <AppointmentsPage user={user} />}
         {currentPage === 'register-patient' && <PatientRegistration user={user} />}
         {currentPage === 'medical-form' && <MedicalForm user={user} />}
         {currentPage === 'prescriptions' && <PrescriptionView user={user} />}

@@ -29,7 +29,11 @@ export default function Contact() {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
 
-  const onChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  // BUG-K3: use functional updater to avoid stale-closure bug
+  const onChange = (e) => {
+    const { name, value } = e.target;
+    setForm(prev => ({ ...prev, [name]: value }));
+  };
 
   const onSubmit = async (e) => {
     e.preventDefault();
@@ -40,13 +44,28 @@ export default function Contact() {
     }
     setSubmitting(true);
     try {
-      // Backend public endpoint. If unavailable, still show success — staff will follow up.
-      await fetch('/api/public/appointments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
-      }).catch(() => null);
-      setSuccess(true);
+      // BUG-K1: detect failure properly — only show success on HTTP 2xx
+      let ok = false;
+      try {
+        const res = await fetch('/api/public/appointments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(form)
+        });
+        ok = res.ok;
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          setError(d.message || 'Submission failed. Please try again or call us directly.');
+        }
+      } catch {
+        setError('Could not reach server. Please check your connection or call us directly.');
+        return;
+      }
+      if (ok) {
+        setSuccess(true);
+        // BUG-K2: reset form so user can submit again if needed
+        setForm({ name: '', phone: '', email: '', service: '', date: '', message: '' });
+      }
     } finally {
       setSubmitting(false);
     }

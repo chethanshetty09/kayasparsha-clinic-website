@@ -708,55 +708,92 @@ export function MedicalForm({ user }) {
 export function PrescriptionView() {
   const [prescriptions, setPrescriptions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     fetchPrescriptions();
   }, []);
 
   const fetchPrescriptions = async () => {
+    setLoading(true);
+    setError('');
     try {
-      // In real implementation, this would fetch from backend
-      setPrescriptions([]);
-    } catch (error) {
-      console.error('Error fetching prescriptions:', error);
+      const res = await fetch(`${API_URL}/prescriptions`, { headers: getAuthHeader() });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setPrescriptions(data.prescriptions || []);
+    } catch (err) {
+      setError('Failed to load prescriptions. Please try again.');
+      console.error('Error fetching prescriptions:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handlePrintPrescription = (prescriptionId) => {
-    window.open(`/api/prescriptions/${prescriptionId}/print`, '_blank');
-  };
+  const fmtDate = (iso) => iso
+    ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '—';
 
-  const handleShareSMS = (patientPhone, prescriptionId) => {
-    // Share via SMS/WhatsApp
-  };
+  const filtered = prescriptions.filter(p =>
+    !search ||
+    (p.prescription_id || '').toLowerCase().includes(search.toLowerCase()) ||
+    (p.patient_name || '').toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
-    <div className="page-container">
-      <h2>Prescriptions</h2>
+    <div className="page-container" style={{ maxWidth: 1100 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+        <h2 style={{ margin: 0 }}>💊 Prescriptions</h2>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <input
+            type="text"
+            placeholder="Search by ID or patient name…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{ padding: '7px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, minWidth: 220 }}
+          />
+          <button className="btn" style={{ fontSize: 13 }} onClick={fetchPrescriptions}>🔄 Refresh</button>
+        </div>
+      </div>
+
+      {error && <div className="message error" style={{ marginBottom: 14 }}>{error}</div>}
 
       {loading ? (
-        <p>Loading prescriptions...</p>
-      ) : prescriptions.length === 0 ? (
-        <p>No prescriptions found</p>
+        <p style={{ color: '#64748b' }}>Loading prescriptions…</p>
+      ) : filtered.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
+          <div style={{ fontSize: 48, marginBottom: 12 }}>💊</div>
+          <p style={{ fontSize: 15 }}>{search ? 'No matching prescriptions.' : 'No prescriptions yet.'}</p>
+        </div>
       ) : (
-        <div className="prescriptions-list">
-          {prescriptions.map(prescription => (
-            <div key={prescription.id} className="prescription-card">
-              <h3>{prescription.prescription_id}</h3>
-              <p>Patient: {prescription.patient_name}</p>
-              <p>Date: {prescription.prescription_date}</p>
-              <div className="prescription-actions">
-                <button onClick={() => handlePrintPrescription(prescription.id)} className="btn">
-                  🖨️ Print
-                </button>
-                <button onClick={() => handleShareSMS(prescription.patient_phone, prescription.id)} className="btn">
-                  📱 Share SMS
-                </button>
-              </div>
-            </div>
-          ))}
+        <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc' }}>
+                {['Rx ID', 'Patient', 'Doctor', 'Date', 'Duration', 'Medications'].map(h => (
+                  <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', fontSize: 13 }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((rx, i) => (
+                <tr key={rx.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
+                  <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontSize: 13, color: '#4f46e5' }}>{rx.prescription_id}</td>
+                  <td style={{ padding: '9px 12px', fontWeight: 500 }}>{rx.patient_name || `ID: ${rx.patient_id}`}</td>
+                  <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{rx.doctor_name || '—'}</td>
+                  <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13, whiteSpace: 'nowrap' }}>{fmtDate(rx.created_at)}</td>
+                  <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13 }}>{rx.duration_days ? `${rx.duration_days} days` : '—'}</td>
+                  <td style={{ padding: '9px 12px', fontSize: 13, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={rx.oral_medications}>
+                    {rx.oral_medications || <span style={{ color: '#94a3b8' }}>—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p style={{ padding: '8px 12px', color: '#94a3b8', fontSize: 12 }}>
+            {filtered.length} prescription{filtered.length !== 1 ? 's' : ''}
+          </p>
         </div>
       )}
     </div>
@@ -821,7 +858,8 @@ export function InvoiceGenerator() {
         headers: getAuthHeader()
       });
       const patientsData = await patientResponse.json();
-      const selectedPatient = patientsData.patients.find(p => p.patient_id === patientId);
+      const patientList = patientsData.patients || [];
+      const selectedPatient = patientList.find(p => p.patient_id === patientId);
 
       if (!selectedPatient) {
         alert('Patient not found');
@@ -1592,8 +1630,13 @@ export function AppointmentsPage({ user }) {
 
 // ==================== REPORTS PAGE COMPONENT ====================
 export function ReportsPage() {
-  const [reportType, setReportType] = useState('patients');
   const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState({ text: '', type: '' });
+
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
+  };
 
   const handleGenerateReport = async (type) => {
     setLoading(true);
@@ -1607,55 +1650,66 @@ export function ReportsPage() {
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${type}_report_${new Date().toISOString()}.xlsx`;
+        a.download = `${type}_report_${new Date().toISOString().slice(0,10)}.xlsx`;
+        document.body.appendChild(a);
         a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+        showMsg(`${type} report downloaded successfully.`);
+      } else {
+        const data = await response.json().catch(() => ({}));
+        showMsg(data.message || `Report generation failed (HTTP ${response.status}). This feature may not be available yet.`, 'error');
       }
     } catch (error) {
+      showMsg('Network error — could not generate report. Please check your connection.', 'error');
       console.error('Error generating report:', error);
     } finally {
       setLoading(false);
     }
   };
 
+  const REPORTS = [
+    { type: 'patients',       icon: '📋', label: 'Patient Report' },
+    { type: 'medical_records', icon: '🏥', label: 'Medical Records' },
+    { type: 'invoices',       icon: '💰', label: 'Financial Report' },
+    { type: 'prescriptions',  icon: '💊', label: 'Prescriptions Report' },
+  ];
+
   return (
-    <div className="page-container">
-      <h2>Generate Reports</h2>
+    <div className="page-container" style={{ maxWidth: 800 }}>
+      <h2>📊 Generate Reports</h2>
+      <p style={{ color: '#64748b', marginTop: 4 }}>Download data exports as Excel files.</p>
 
-      <div className="reports-container">
-        <h3>Available Reports</h3>
-        <div className="report-buttons">
-          <button
-            onClick={() => handleGenerateReport('patients')}
-            disabled={loading}
-            className="report-btn"
-          >
-            📋 Patient Report
-          </button>
-          <button
-            onClick={() => handleGenerateReport('medical_records')}
-            disabled={loading}
-            className="report-btn"
-          >
-            🏥 Medical Records
-          </button>
-          <button
-            onClick={() => handleGenerateReport('invoices')}
-            disabled={loading}
-            className="report-btn"
-          >
-            💰 Financial Report
-          </button>
-          <button
-            onClick={() => handleGenerateReport('prescriptions')}
-            disabled={loading}
-            className="report-btn"
-          >
-            💊 Prescriptions Report
-          </button>
+      {message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ margin: '16px 0' }}>
+          {message.text}
         </div>
+      )}
 
-        {loading && <p>Generating report...</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16, marginTop: 24 }}>
+        {REPORTS.map(r => (
+          <button
+            key={r.type}
+            onClick={() => handleGenerateReport(r.type)}
+            disabled={loading}
+            style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
+              padding: '24px 16px', border: '1px solid #e2e8f0', borderRadius: 10,
+              background: loading ? '#f8fafc' : '#fff', cursor: loading ? 'not-allowed' : 'pointer',
+              transition: 'box-shadow 0.15s', fontSize: 13, fontWeight: 500, color: '#1e293b',
+            }}
+            onMouseOver={e => { if (!loading) e.currentTarget.style.boxShadow = '0 2px 12px rgba(0,0,0,0.08)'; }}
+            onMouseOut={e => { e.currentTarget.style.boxShadow = 'none'; }}
+          >
+            <span style={{ fontSize: 32 }}>{r.icon}</span>
+            {r.label}
+          </button>
+        ))}
       </div>
+
+      {loading && (
+        <p style={{ color: '#64748b', marginTop: 20, textAlign: 'center' }}>⏳ Generating report…</p>
+      )}
     </div>
   );
 }

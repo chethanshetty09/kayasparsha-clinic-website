@@ -19,15 +19,23 @@ function ScrollToTop() {
 
 export default function PublicLayout() {
   const [scrolled, setScrolled] = useState(false);
+  const { pathname } = useLocation();
 
-  /* ── Nav scroll state ── */
+  // On the home page the hero is full-screen dark, so the nav starts transparent.
+  // On all other pages the content starts immediately below the nav (no dark hero),
+  // so we always show the solid dark nav to keep text readable.
+  const isHome = pathname === '/';
+
+  /* ── Nav scroll state (only matters on home page) ── */
   useEffect(() => {
+    if (!isHome) { setScrolled(true); return; }
+    setScrolled(window.scrollY > 60);
     const onScroll = () => setScrolled(window.scrollY > 60);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [isHome]);
 
-  /* ── Loading veil ── */
+  /* ── Loading veil — only on first load ── */
   useEffect(() => {
     const veil = document.getElementById('site-veil');
     if (!veil) return;
@@ -72,7 +80,7 @@ export default function PublicLayout() {
     };
   }, []);
 
-  /* ── Scroll reveal ── */
+  /* ── Scroll reveal — re-run on every route change so new page elements animate ── */
   useEffect(() => {
     const io = new IntersectionObserver((entries) => {
       entries.forEach((e) => {
@@ -81,19 +89,22 @@ export default function PublicLayout() {
           io.unobserve(e.target);
         }
       });
-    }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+    }, { threshold: 0.08, rootMargin: '0px 0px -20px 0px' });
 
+    // First pass immediately, second pass after React finishes painting
     const observe = () => {
-      document.querySelectorAll('.fade-up, .rev, .stagger').forEach((el) => io.observe(el));
+      document.querySelectorAll('.fade-up:not(.visible), .rev:not(.on), .stagger:not(.on)')
+        .forEach((el) => io.observe(el));
     };
     observe();
-    const t = setTimeout(observe, 120);
-    return () => { clearTimeout(t); io.disconnect(); };
-  });
+    const t1 = setTimeout(observe, 80);
+    const t2 = setTimeout(observe, 350); // catch any late-rendering components
+    return () => { clearTimeout(t1); clearTimeout(t2); io.disconnect(); };
+  }, [pathname]); // re-run whenever the route changes
 
   return (
     <div className="public-site">
-      {/* Loading veil */}
+      {/* Loading veil — only shown once on very first page load */}
       <div id="site-veil"><div className="veil-word">KAYASPARSHA</div></div>
 
       {/* Custom cursor */}

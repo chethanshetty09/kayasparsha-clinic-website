@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from 'react';
 
 // API Helper
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const API_URL = process.env.REACT_APP_API_URL || '/api';
 
 const getAuthHeader = () => {
   const token = localStorage.getItem('token');

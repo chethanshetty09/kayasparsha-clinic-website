@@ -22,7 +22,7 @@ export default function PublicNav({ scrolled }) {
         <li><NavLink to="/contact"    className={isActive('/contact')    ? 'active' : ''}>Find Us</NavLink></li>
       </ul>
 
-      <Link to="/contact#appointment" className="nav-cta">Book Now</Link>
+      <Link to="/enquiry" className={`nav-cta${isActive('/enquiry') ? ' active' : ''}`}>Place Enquiry</Link>
     </nav>
   );
 }

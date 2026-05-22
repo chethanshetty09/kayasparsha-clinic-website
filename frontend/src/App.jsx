@@ -8,7 +8,8 @@
  *   /treatments  → Treatment price menu
  *   /packages    → Wellness packages
  *   /doctor      → Meet the doctor
- *   /contact     → Location + Appointment form
+ *   /contact     → Location map + contact info
+ *   /enquiry     → Place an enquiry (name, email, phone, message → email to support@)
  *   /admin/*     → Private clinic software (JWT-protected React app)
  */
 
@@ -24,6 +25,7 @@ import Treatments from './public/pages/Treatments';
 import Packages from './public/pages/Packages';
 import Doctor from './public/pages/Doctor';
 import Contact from './public/pages/Contact';
+import Enquiry from './public/pages/Enquiry';
 import NotFound from './public/pages/NotFound';
 
 // Admin (clinic software)
@@ -42,6 +44,9 @@ function App() {
           <Route path="packages" element={<Packages />} />
           <Route path="doctor" element={<Doctor />} />
           <Route path="contact" element={<Contact />} />
+          <Route path="enquiry" element={<Enquiry />} />
+          {/* Legacy redirect: old Book Now link used /contact#appointment */}
+          <Route path="book" element={<Navigate to="/enquiry" replace />} />
         </Route>
 
         {/* Clinic software — private, JWT gated inside AdminApp */}

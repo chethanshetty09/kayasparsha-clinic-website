@@ -50,8 +50,34 @@ class Config:
     TWILIO_PHONE = os.environ.get('TWILIO_PHONE', '')
 
 app.config.from_object(Config)
-CORS(app)
+
+# ── CORS: restrict to configured origins in production ──────────────────────
+_cors_env = os.environ.get('CORS_ORIGINS', '')
+_cors_origins = [o.strip() for o in _cors_env.split(',') if o.strip()] if _cors_env else None
+if _cors_origins:
+    CORS(app, origins=_cors_origins, supports_credentials=True)
+else:
+    # No CORS_ORIGINS set → allow all origins (safe for local dev, not for prod)
+    CORS(app)
+
 db = SQLAlchemy(app)
+
+# ── Startup env-var validation ───────────────────────────────────────────────
+def _check_env():
+    """Warn at startup if critical production env vars are still defaults."""
+    warnings = []
+    if os.environ.get('SECRET_KEY', '').startswith('dev-secret'):
+        warnings.append('SECRET_KEY is set to the insecure default — set a real value!')
+    if os.environ.get('JWT_SECRET', '').startswith('jwt-secret'):
+        warnings.append('JWT_SECRET is set to the insecure default — set a real value!')
+    if not os.environ.get('WHATSAPP_PHONE_ID'):
+        warnings.append('WHATSAPP_PHONE_ID not set — WhatsApp confirmations will be skipped.')
+    if not os.environ.get('WHATSAPP_ACCESS_TOKEN'):
+        warnings.append('WHATSAPP_ACCESS_TOKEN not set — WhatsApp confirmations will be skipped.')
+    for w in warnings:
+        print(f'[CONFIG WARNING] {w}')
+
+_check_env()
 
 # ====================== DATABASE MODELS ======================
 
@@ -385,12 +411,17 @@ def role_required(allowed_roles):
 
 # Authentication Routes
 @app.route('/api/auth/register', methods=['POST'])
+@token_required
+@role_required(['admin'])
 def register():
-    """Register a new user"""
+    """Register a new user (admin only — use /api/users for staff creation)"""
     data = request.get_json()
 
     if not all(key in data for key in ['email', 'password', 'name', 'phone', 'role']):
         return jsonify({'message': 'Missing required fields'}), 400
+
+    if data['role'] not in ('admin', 'doctor', 'receptionist'):
+        return jsonify({'message': 'Invalid role'}), 400
 
     if User.query.filter_by(email=data['email']).first():
         return jsonify({'message': 'Email already exists'}), 400
@@ -399,12 +430,16 @@ def register():
         email=data['email'],
         name=data['name'],
         phone=data['phone'],
-        role=data['role']  # 'receptionist', 'doctor', 'admin'
+        role=data['role']
     )
     user.set_password(data['password'])
 
     db.session.add(user)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating user'}), 500
 
     return jsonify({
         'message': 'User registered successfully',
@@ -482,7 +517,11 @@ def create_user():
     )
     user.set_password(data['password'])
     db.session.add(user)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating user'}), 500
 
     return jsonify({'message': 'User created successfully', 'user': user.to_dict()}), 201
 
@@ -543,12 +582,18 @@ def create_patient():
     if not all(key in data for key in ['name', 'phone']):
         return jsonify({'message': 'Missing required fields'}), 400
 
-    # Generate patient ID
+    # Generate unique patient ID with collision-safe retry
     from datetime import datetime
     import random
     date_str = datetime.now().strftime("%Y%m%d")
-    random_suffix = str(random.randint(1000, 9999))
-    patient_id = f"KY-{date_str}-{random_suffix}"
+    patient_id = None
+    for _ in range(10):
+        candidate = f"KY-{date_str}-{random.randint(1000, 9999)}"
+        if not Patient.query.filter_by(patient_id=candidate).first():
+            patient_id = candidate
+            break
+    if not patient_id:
+        return jsonify({'message': 'Could not generate unique patient ID, please retry'}), 500
 
     patient = Patient(
         patient_id=patient_id,
@@ -567,7 +612,11 @@ def create_patient():
     )
 
     db.session.add(patient)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating patient'}), 500
 
     return jsonify({
         'message': 'Patient created successfully',
@@ -718,11 +767,18 @@ def create_prescription():
     random_suffix = str(random.randint(10000, 99999))
     prescription_id = f"RX-{date_str}-{random_suffix}"
 
+    # Resolve doctor FK — user_db_id is set by token_required; fallback to UUID lookup
+    doctor_db_id = request.user_db_id
+    if doctor_db_id is None and getattr(request, 'user_id', None):
+        fallback = User.query.filter_by(user_id=request.user_id).first()
+        if fallback:
+            doctor_db_id = fallback.id
+
     prescription = Prescription(
         prescription_id=prescription_id,
         patient_id=data['patient_id'],
         medical_record_id=data['medical_record_id'],
-        doctor_id=request.user_db_id,
+        doctor_id=doctor_db_id,
         oral_medications=data.get('oral_medications'),
         panchakarma_therapies=data.get('panchakarma_therapies'),
         duration_days=data.get('duration_days'),
@@ -732,12 +788,35 @@ def create_prescription():
     )
 
     db.session.add(prescription)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating prescription'}), 500
 
     return jsonify({
         'message': 'Prescription created successfully',
         'prescription': prescription.to_dict()
     }), 201
+
+
+@app.route('/api/prescriptions', methods=['GET'])
+@token_required
+@role_required(['doctor', 'admin'])
+def list_prescriptions():
+    """List prescriptions, optionally filtered by patient_id"""
+    patient_id = request.args.get('patient_id')
+    query = Prescription.query
+    if patient_id:
+        try:
+            query = query.filter_by(patient_id=int(patient_id))
+        except (ValueError, TypeError):
+            return jsonify({'message': 'Invalid patient_id'}), 400
+    prescriptions = query.order_by(Prescription.created_at.desc()).limit(200).all()
+    return jsonify({
+        'prescriptions': [p.to_dict() for p in prescriptions],
+        'count': len(prescriptions)
+    }), 200
 
 
 @app.route('/api/prescriptions/<prescription_id>', methods=['GET'])
@@ -788,7 +867,11 @@ def create_service():
     )
 
     db.session.add(service)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating service'}), 500
 
     return jsonify({
         'message': 'Service created successfully',
@@ -850,12 +933,15 @@ def create_invoice():
 
     # Add invoice items
     for item_data in data['items']:
+        qty        = int(item_data.get('quantity') or 1)
+        unit_price = float(item_data.get('unit_price') or 0)
+        total_price = qty * unit_price
         item = InvoiceItem(
             invoice=invoice,
             service_id=item_data.get('service_id'),
-            quantity=item_data.get('quantity', 1),
-            unit_price=item_data['unit_price'],
-            total_price=item_data['quantity'] * item_data['unit_price'] if 'quantity' in item_data else item_data['unit_price'],
+            quantity=qty,
+            unit_price=unit_price,
+            total_price=total_price,
             description=item_data.get('description')
         )
         subtotal += item.total_price
@@ -866,7 +952,11 @@ def create_invoice():
     invoice.total_amount = subtotal + invoice.tax_amount
 
     db.session.add(invoice)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating invoice'}), 500
 
     return jsonify({
         'message': 'Invoice created successfully',
@@ -892,13 +982,16 @@ def get_invoice(invoice_id):
 @token_required
 def get_stats():
     """Dashboard statistics for all roles"""
-    from datetime import date
-    today = date.today()
+    from datetime import date, datetime, timedelta
+    today       = date.today()
+    today_start = datetime(today.year, today.month, today.day)
+    today_end   = today_start + timedelta(days=1)
 
     total_patients = Patient.query.count()
     new_enquiries  = PublicAppointment.query.filter_by(status='new').count()
     today_appts    = PublicAppointment.query.filter(
-        db.func.date(PublicAppointment.created_at) == today
+        PublicAppointment.created_at >= today_start,
+        PublicAppointment.created_at <  today_end
     ).count()
     pending_invoices = Invoice.query.filter_by(payment_status='pending').count()
 
@@ -960,6 +1053,41 @@ def health_check():
     return jsonify({'status': 'ok', 'message': 'Kayasprasha Clinic API is running'}), 200
 
 
+# ─── Email helper ────────────────────────────────────────────────────────────
+def _send_email(to_addr, subject, body_text):
+    """
+    Send a plain-text email via SMTP (configured through env vars).
+    Returns (True, None) on success, (False, error_string) on failure.
+    Gracefully no-ops if SMTP is not configured.
+    """
+    smtp_server   = os.environ.get('SMTP_SERVER', '')
+    smtp_port     = int(os.environ.get('SMTP_PORT', 587))
+    smtp_username = os.environ.get('SMTP_USERNAME', '')
+    smtp_password = os.environ.get('SMTP_PASSWORD', '')
+    from_email    = os.environ.get('SMTP_FROM_EMAIL', smtp_username)
+
+    if not smtp_server or not smtp_username:
+        print(f'[EMAIL] SMTP not configured — skipping send to {to_addr}: {subject}')
+        return False, 'smtp_not_configured'
+
+    try:
+        import smtplib
+        from email.mime.text import MIMEText
+        msg = MIMEText(body_text, 'plain', 'utf-8')
+        msg['Subject'] = subject
+        msg['From']    = from_email
+        msg['To']      = to_addr
+        with smtplib.SMTP(smtp_server, smtp_port, timeout=15) as s:
+            s.ehlo()
+            s.starttls()
+            s.login(smtp_username, smtp_password)
+            s.sendmail(from_email, [to_addr], msg.as_string())
+        return True, None
+    except Exception as exc:
+        print(f'[EMAIL] Send failed to {to_addr}: {exc}')
+        return False, str(exc)
+
+
 # ====================== PUBLIC (un-authenticated) ENDPOINTS ======================
 # These power the public marketing site (e.g. the appointment form). They live
 # under /api/public/* so they're easy to reason about and never collide with
@@ -1018,6 +1146,50 @@ def public_services():
             'description': s.description or '',
         } for s in services]
     }), 200
+
+
+@app.route('/api/public/enquiry', methods=['POST'])
+def public_enquiry():
+    """Accept a general enquiry from the public website and email it to the clinic."""
+    data = request.get_json() or {}
+
+    name    = (data.get('name') or '').strip()
+    phone   = (data.get('phone') or '').strip()
+    email   = (data.get('email') or '').strip()
+    message = (data.get('message') or '').strip()
+
+    if not name or not phone or not message:
+        return jsonify({'message': 'name, phone, and message are required'}), 400
+
+    # Compose email body
+    body = (
+        f"New enquiry received from the KayaSparsha website.\n"
+        f"{'─' * 48}\n"
+        f"Name    : {name}\n"
+        f"Phone   : {phone}\n"
+        f"Email   : {email or '(not provided)'}\n"
+        f"{'─' * 48}\n"
+        f"Message :\n{message}\n"
+        f"{'─' * 48}\n"
+        f"Received at: {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n"
+    )
+
+    support_email = os.environ.get('CLINIC_EMAIL', 'support@kayasparsha.com')
+    sent, err = _send_email(
+        to_addr=support_email,
+        subject=f"[KayaSparsha Enquiry] {name} – {phone}",
+        body_text=body
+    )
+
+    # Always return success to the visitor — even if email isn't configured yet
+    # the enquiry is logged to server output so it's not silently lost.
+    if not sent:
+        print(f'[ENQUIRY] Email not sent ({err}). Details: {name} | {phone} | {email} | {message[:80]}')
+
+    return jsonify({
+        'message': 'Enquiry received. We will get back to you shortly.',
+        'email_sent': sent
+    }), 201
 
 
 @app.route('/api/public/appointments', methods=['POST'])
@@ -1209,7 +1381,13 @@ def init_db():
                 phone='9999999999',
                 role='admin'
             )
-            admin.set_password('admin123')  # Change this in production!
+            default_pw = os.environ.get('ADMIN_DEFAULT_PASSWORD')
+            if not default_pw:
+                import secrets
+                default_pw = secrets.token_urlsafe(12)
+                print(f"[WARN] ADMIN_DEFAULT_PASSWORD env var not set. "
+                      f"Generated one-time admin password: {default_pw}")
+            admin.set_password(default_pw)
             db.session.add(admin)
 
         # Create sample services

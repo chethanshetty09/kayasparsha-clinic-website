@@ -35,7 +35,7 @@
 
 /* ═══ RESET ═══ */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; font-size: 16px; }
+html { scroll-behavior: smooth; font-size: 16px; background: var(--bg); }
 body {
   background: var(--bg);
   color: var(--ivory);
@@ -79,10 +79,13 @@ body.cursor-hover #cursor-dot  { width: 3px; height: 3px; }
 /* ═══ LOADING VEIL ═══ */
 #site-veil {
   position: fixed; inset: 0; background: var(--bg);
-  z-index: 9000; display: flex; align-items: center; justify-content: center;
+  /* z-index below the nav (100) so nav links always stay clickable.
+     The veil is purely cosmetic — never block pointer events. */
+  z-index: 90; display: flex; align-items: center; justify-content: center;
   transition: opacity .8s var(--ease-out);
+  pointer-events: none; /* never blocks clicks — only nav has interactive elements anyway */
 }
-#site-veil.gone { opacity: 0; pointer-events: none; }
+#site-veil.gone { opacity: 0; }
 .veil-word {
   font-family: var(--f-serif); font-size: clamp(28px,4vw,52px);
   font-weight: 300; letter-spacing: .2em; color: var(--gold);
@@ -107,7 +110,12 @@ nav#navbar.scrolled {
   border-color: rgba(201,150,58,.12);
 }
 .nav-logo { display: flex; align-items: center; gap: 12px; text-decoration: none; }
-.nav-logo img { height: 44px; width: auto; }
+.nav-logo img {
+  height: 44px; width: auto;
+  /* The PNG has a white background — multiply blend makes white transparent
+     on the dark nav without needing a separate transparent-background version. */
+  mix-blend-mode: multiply;
+}
 .nav-logo-text {
   font-family: var(--f-serif); font-size: 18px; font-weight: 400;
   letter-spacing: 3px; color: var(--ivory);

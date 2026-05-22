@@ -15,8 +15,11 @@
       rel="stylesheet"
     >
     <title>KayaSparsha — Ayurveda for Everyday Skin</title>
+    <!-- Dark bg applied before any stylesheet loads — prevents white flash
+         and keeps the transparent nav text readable from the very first frame. -->
+    <style>html,body,#root{background-color:#060D05;color:#F2EAD8;}</style>
   </head>
-  <body>
+  <body style="background:#060D05;">
     <noscript>You need to enable JavaScript to view KayaSparsha.</noscript>
     <div id="root"></div>
   </body>

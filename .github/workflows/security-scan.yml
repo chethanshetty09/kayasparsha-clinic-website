@@ -66,7 +66,7 @@ jobs:
           bandit -r backend/ --skip B101 -ll  # human-readable output to log
 
       - name: Upload Bandit report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bandit-report
@@ -85,7 +85,7 @@ jobs:
           pip-audit -r requirements.txt  # human-readable to log
 
       - name: Upload pip-audit report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pip-audit-report
@@ -124,7 +124,7 @@ jobs:
           npm audit --audit-level=high  # human-readable, fails on high/critical
 
       - name: Upload npm audit report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: npm-audit-report
@@ -180,7 +180,7 @@ jobs:
             || true  # human-readable to log
 
       - name: Upload ESLint security report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: eslint-security-report

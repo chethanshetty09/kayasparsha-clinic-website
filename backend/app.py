@@ -234,8 +234,13 @@ class Prescription(db.Model):
             'id': self.id,
             'prescription_id': self.prescription_id,
             'patient_id': self.patient_id,
+            'patient_name': self.patient.name if self.patient else None,
+            'patient_age': self.patient.age if self.patient else None,
+            'patient_sex': self.patient.sex if self.patient else None,
+            'patient_phone': self.patient.phone if self.patient else None,
             'medical_record_id': self.medical_record_id,
             'doctor_id': self.doctor_id,
+            'doctor_name': self.doctor.name if self.doctor else None,
             'prescription_date': self.prescription_date.isoformat(),
             'oral_medications': self.oral_medications,
             'panchakarma_therapies': self.panchakarma_therapies,
@@ -243,6 +248,9 @@ class Prescription(db.Model):
             'dietary_advice': self.dietary_advice,
             'lifestyle_advice': self.lifestyle_advice,
             'precautions': self.precautions,
+            'follow_up_days': self.duration_days,
+            'chief_complaint': self.medical_record.chief_complaint if self.medical_record else None,
+            'diagnosis': self.medical_record.diagnosis if self.medical_record else None,
             'pdf_generated': self.pdf_generated,
             'created_at': self.created_at.isoformat()
         }
@@ -303,6 +311,11 @@ class Invoice(db.Model):
             'id': self.id,
             'invoice_id': self.invoice_id,
             'patient_id': self.patient_id,
+            'patient_name': self.patient.name if self.patient else None,
+            'patient_phone': self.patient.phone if self.patient else None,
+            'patient_email': self.patient.email if self.patient else None,
+            'patient_address': self.patient.address if self.patient else None,
+            'doctor_name': self.doctor.name if self.doctor else None,
             'visit_date': self.visit_date.isoformat(),
             'subtotal': self.subtotal,
             'tax_amount': self.tax_amount,
@@ -802,7 +815,7 @@ def create_prescription():
 
 @app.route('/api/prescriptions', methods=['GET'])
 @token_required
-@role_required(['doctor', 'admin'])
+@role_required(['doctor', 'admin', 'receptionist'])
 def list_prescriptions():
     """List prescriptions, optionally filtered by patient_id"""
     patient_id = request.args.get('patient_id')
@@ -835,8 +848,13 @@ def get_prescription(prescription_id):
 @app.route('/api/services', methods=['GET'])
 @token_required
 def list_services():
-    """List all active services"""
-    services = Service.query.filter_by(is_active=True).all()
+    """List services. Admin can pass ?all=true to include inactive ones."""
+    show_all = request.args.get('all', 'false').lower() == 'true'
+    role = getattr(request, 'user_role', '')
+    if show_all and role == 'admin':
+        services = Service.query.order_by(Service.service_name).all()
+    else:
+        services = Service.query.filter_by(is_active=True).order_by(Service.service_name).all()
 
     return jsonify({
         'services': [service.to_dict() for service in services],
@@ -904,9 +922,31 @@ def update_service(service_id):
 
 
 # Invoice Routes
+@app.route('/api/invoices', methods=['GET'])
+@token_required
+@role_required(['doctor', 'admin', 'receptionist'])
+def list_invoices():
+    """List all invoices"""
+    patient_id = request.args.get('patient_id')
+    status = request.args.get('status')
+    query = Invoice.query
+    if patient_id:
+        try:
+            query = query.filter_by(patient_id=int(patient_id))
+        except (ValueError, TypeError):
+            pass
+    if status:
+        query = query.filter_by(payment_status=status)
+    invoices = query.order_by(Invoice.created_at.desc()).limit(200).all()
+    return jsonify({
+        'invoices': [inv.to_dict() for inv in invoices],
+        'count': len(invoices)
+    }), 200
+
+
 @app.route('/api/invoices', methods=['POST'])
 @token_required
-@role_required(['doctor', 'admin'])
+@role_required(['doctor', 'admin', 'receptionist'])
 def create_invoice():
     """Create a new invoice"""
     data = request.get_json()
@@ -974,6 +1014,26 @@ def get_invoice(invoice_id):
         return jsonify({'message': 'Invoice not found'}), 404
 
     return jsonify(invoice.to_dict()), 200
+
+
+@app.route('/api/invoices/<invoice_id>', methods=['PUT'])
+@token_required
+@role_required(['doctor', 'admin', 'receptionist'])
+def update_invoice(invoice_id):
+    """Update invoice payment status / method"""
+    invoice = Invoice.query.filter_by(invoice_id=invoice_id).first()
+    if not invoice:
+        return jsonify({'message': 'Invoice not found'}), 404
+    data = request.get_json() or {}
+    valid_statuses = ['pending', 'paid', 'partial']
+    if 'payment_status' in data:
+        if data['payment_status'] not in valid_statuses:
+            return jsonify({'message': f'Invalid status. Must be: {", ".join(valid_statuses)}'}), 400
+        invoice.payment_status = data['payment_status']
+    if 'payment_method' in data:
+        invoice.payment_method = data['payment_method']
+    db.session.commit()
+    return jsonify({'message': 'Invoice updated', 'invoice': invoice.to_dict()}), 200
 
 
 # ====================== DASHBOARD STATS ======================
@@ -1420,4 +1480,8 @@ def init_db():
 
 init_db()
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    # Use FLASK_DEBUG=true env var for debug mode — never enable in production
+    # host='0.0.0.0' is intentional for containerised / Render deploys  # nosec B104
+    _debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
+    _port = int(os.environ.get('PORT', 5000))
+    app.run(debug=_debug, host='0.0.0.0', port=_port)  # nosec B104

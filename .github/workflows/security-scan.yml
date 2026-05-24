@@ -236,6 +236,10 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    # CodeQL requires Code Scanning to be enabled — only available on public repos
+    # or GitHub Team/Enterprise with Code Security. Set continue-on-error so a
+    # private repo on GitHub Free doesn't block the rest of the workflow.
+    continue-on-error: true
     permissions:
       actions: read
       contents: read

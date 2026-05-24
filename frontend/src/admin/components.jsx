@@ -3,11 +3,12 @@
  * All major components in one file for easy reference
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 // API Helper — same-origin in production ("/api" served by Flask at
 // kayasparshaclinic.com/api), dev uses CRA proxy (see package.json).
 const API_URL = process.env.REACT_APP_API_URL || '/api';
+const WA_NUMBER = process.env.REACT_APP_WHATSAPP_NUMBER || '919900000000';
 
 const getAuthHeader = () => {
   const token = localStorage.getItem('token');
@@ -16,6 +17,329 @@ const getAuthHeader = () => {
     'Authorization': `Bearer ${token}`
   };
 };
+
+// ==================== PATIENT SELECT COMPONENT ====================
+// Reusable searchable patient dropdown used by InvoiceGenerator and MedicalForm
+function PatientSelect({ patients, value, onChange, disabled, required, label }) {
+  const [search, setSearch] = useState('');
+  const selectedPatient = patients.find(p => String(p.id) === String(value)) || null;
+
+  const filtered = search
+    ? patients.filter(p =>
+        p.name.toLowerCase().includes(search.toLowerCase()) ||
+        p.patient_id.toLowerCase().includes(search.toLowerCase()) ||
+        (p.phone || '').includes(search)
+      )
+    : patients;
+
+  return (
+    <div>
+      <label style={{ fontWeight: 600, display: 'block', marginBottom: 6 }}>{label || 'Select Patient *'}</label>
+      <input
+        type="text"
+        placeholder="Search by name, ID or phone…"
+        value={search}
+        onChange={e => setSearch(e.target.value)}
+        disabled={disabled}
+        style={{ width: '100%', padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, marginBottom: 6, boxSizing: 'border-box', color: '#1a1a1a', background: '#fff' }}
+      />
+      <select
+        value={value}
+        onChange={e => {
+          const dbId = e.target.value;
+          const pat = patients.find(p => String(p.id) === dbId) || null;
+          onChange(dbId, pat);
+        }}
+        required={required}
+        disabled={disabled || patients.length === 0}
+        style={{ width: '100%', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#1a1a1a', background: '#fff' }}
+      >
+        <option value="">— Choose a patient —</option>
+        {filtered.map(p => (
+          <option key={p.id} value={p.id}>
+            {p.patient_id} — {p.name}{p.age ? ` (${p.age}y` : ''}{p.sex ? `, ${p.sex})` : p.age ? ')' : ''}
+          </option>
+        ))}
+      </select>
+      {selectedPatient && (
+        <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '10px 16px', marginTop: 8, fontSize: 13, display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+          <span>📋 <strong>{selectedPatient.patient_id}</strong></span>
+          <span>👤 {selectedPatient.name}</span>
+          {selectedPatient.age && <span>🎂 {selectedPatient.age} yrs</span>}
+          {selectedPatient.sex && <span>⚥ {selectedPatient.sex}</span>}
+          {selectedPatient.phone && <span>📞 {selectedPatient.phone}</span>}
+          {selectedPatient.blood_group && <span>🩸 {selectedPatient.blood_group}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==================== PRINT HELPERS ====================
+
+function printPrescription(rx, patient) {
+  const meds = Array.isArray(rx.oral_medications)
+    ? rx.oral_medications
+    : (rx.oral_medications || '').split('\n').filter(Boolean);
+  const therapies = Array.isArray(rx.panchakarma_therapies)
+    ? rx.panchakarma_therapies
+    : (rx.panchakarma_therapies || '').split('\n').filter(Boolean);
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Prescription — ${rx.prescription_id}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Georgia', serif; color: #1a1a1a; background: #fff; padding: 0; }
+    .page { max-width: 800px; margin: 0 auto; padding: 30px 40px 40px; border: 2px solid #1a3a2a; min-height: 1050px; position: relative; }
+    .header { border-bottom: 3px double #1a3a2a; padding-bottom: 16px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-start; }
+    .clinic-name { font-size: 26px; font-weight: bold; color: #1a3a2a; letter-spacing: 1px; }
+    .clinic-tagline { font-size: 12px; color: #4a6741; margin-top: 3px; font-style: italic; }
+    .clinic-contact { font-size: 11px; color: #555; text-align: right; line-height: 1.6; }
+    .rx-meta { display: flex; justify-content: space-between; margin-bottom: 14px; font-size: 12px; color: #555; }
+    .patient-box { background: #f0f7f0; border: 1px solid #b7d8b3; border-radius: 6px; padding: 12px 16px; margin-bottom: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 13px; }
+    .patient-box .field { display: flex; gap: 6px; }
+    .patient-box .label { color: #555; min-width: 80px; }
+    .patient-box .val { font-weight: 600; color: #1a1a1a; }
+    .rx-symbol { font-size: 52px; color: #1a3a2a; font-family: 'Times New Roman', serif; line-height: 1; margin-bottom: 6px; }
+    .section { margin-bottom: 18px; }
+    .section-title { font-size: 13px; font-weight: bold; color: #1a3a2a; border-bottom: 1px solid #c8ddc5; padding-bottom: 4px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .diag-box { background: #fffbf0; border-left: 4px solid #c5a400; padding: 10px 14px; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+    .med-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .med-table th { background: #1a3a2a; color: #fff; padding: 7px 10px; text-align: left; font-size: 12px; }
+    .med-table td { padding: 7px 10px; border-bottom: 1px solid #e8f0e8; vertical-align: top; }
+    .med-table tr:nth-child(even) td { background: #f5f9f5; }
+    .therapy-list { list-style: none; }
+    .therapy-list li { padding: 5px 0 5px 18px; position: relative; font-size: 13px; border-bottom: 1px dashed #e2e8f0; }
+    .therapy-list li::before { content: '✦'; position: absolute; left: 0; color: #1a3a2a; font-size: 10px; top: 7px; }
+    .advice-text { font-size: 13px; line-height: 1.7; color: #333; white-space: pre-wrap; }
+    .followup { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 14px; font-size: 13px; color: #1e40af; font-weight: 600; margin-top: 16px; }
+    .signature-area { margin-top: 40px; display: flex; justify-content: flex-end; }
+    .signature-box { text-align: center; width: 200px; }
+    .signature-line { border-top: 1px solid #1a3a2a; padding-top: 6px; font-size: 12px; color: #1a3a2a; font-weight: 600; }
+    .footer { margin-top: 30px; border-top: 1px solid #ccc; padding-top: 10px; text-align: center; font-size: 11px; color: #888; font-style: italic; }
+    @media print {
+      body { background: white; }
+      .page { border: 2px solid #1a3a2a; }
+      @page { margin: 15mm; size: A4; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <div>
+      <div class="clinic-name">🌿 KayaSparsha Ayurvedic Clinic</div>
+      <div class="clinic-tagline">Authentic Panchakarma & Ayurvedic Wellness Centre</div>
+      <div style="font-size:11px;color:#555;margin-top:4px;">Kengeri, Bangalore — www.kayasparsha.com</div>
+    </div>
+    <div class="clinic-contact">
+      📞 +91 99000 00000<br/>
+      ✉ support@kayasparsha.com<br/>
+      Reg. No: AYUSH/KA/XXXX
+    </div>
+  </div>
+
+  <div class="rx-meta">
+    <span><strong>Rx ID:</strong> ${rx.prescription_id}</span>
+    <span><strong>Date:</strong> ${new Date(rx.prescription_date || rx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })}</span>
+  </div>
+
+  <div class="patient-box">
+    <div class="field"><span class="label">Patient:</span><span class="val">${patient?.name || rx.patient_name || '—'}</span></div>
+    <div class="field"><span class="label">Patient ID:</span><span class="val">${patient?.patient_id || '—'}</span></div>
+    <div class="field"><span class="label">Age / Sex:</span><span class="val">${patient?.age || rx.patient_age ? `${patient?.age || rx.patient_age} yrs` : '—'} / ${patient?.sex || rx.patient_sex || '—'}</span></div>
+    <div class="field"><span class="label">Phone:</span><span class="val">${patient?.phone || rx.patient_phone || '—'}</span></div>
+    <div class="field"><span class="label">Doctor:</span><span class="val">Dr. ${rx.doctor_name || '—'}</span></div>
+    <div class="field"><span class="label">Visit Date:</span><span class="val">${new Date(rx.prescription_date || rx.created_at).toLocaleDateString('en-IN')}</span></div>
+  </div>
+
+  <div class="rx-symbol">℞</div>
+
+  ${rx.diagnosis ? `<div class="section">
+    <div class="section-title">Diagnosis</div>
+    <div class="diag-box">${rx.diagnosis}</div>
+    ${rx.chief_complaint ? `<div style="font-size:13px;color:#555;margin-top:6px;"><strong>Chief Complaint:</strong> ${rx.chief_complaint}</div>` : ''}
+  </div>` : ''}
+
+  ${meds.length > 0 ? `<div class="section">
+    <div class="section-title">Oral Medications</div>
+    <table class="med-table">
+      <thead><tr><th>#</th><th>Medication</th><th>Dosage / Frequency</th><th>Duration</th></tr></thead>
+      <tbody>
+        ${meds.map((m, i) => {
+          const parts = m.split(/[–—-]/).map(p => p.trim());
+          return `<tr>
+            <td>${i + 1}</td>
+            <td><strong>${parts[0] || m}</strong></td>
+            <td>${parts[1] || '—'}</td>
+            <td>${parts[2] || (rx.duration_days ? rx.duration_days + ' days' : '—')}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </div>` : ''}
+
+  ${therapies.length > 0 ? `<div class="section">
+    <div class="section-title">Panchakarma / Therapies</div>
+    <ul class="therapy-list">
+      ${therapies.map(t => `<li>${t}</li>`).join('')}
+    </ul>
+  </div>` : ''}
+
+  ${rx.dietary_advice ? `<div class="section">
+    <div class="section-title">Dietary Advice</div>
+    <div class="advice-text">${rx.dietary_advice}</div>
+  </div>` : ''}
+
+  ${rx.lifestyle_advice ? `<div class="section">
+    <div class="section-title">Lifestyle Advice</div>
+    <div class="advice-text">${rx.lifestyle_advice}</div>
+  </div>` : ''}
+
+  ${rx.precautions ? `<div class="section">
+    <div class="section-title">Precautions</div>
+    <div class="advice-text">${rx.precautions}</div>
+  </div>` : ''}
+
+  ${rx.duration_days ? `<div class="followup">📅 Follow-up after <strong>${rx.duration_days} days</strong> from today.</div>` : ''}
+
+  <div class="signature-area">
+    <div class="signature-box">
+      <div style="height:50px;"></div>
+      <div class="signature-line">Dr. ${rx.doctor_name || '_______________'}<br/><span style="font-weight:400;font-size:11px;">BAMS, Ayurvedic Physician</span></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    CONFIDENTIAL — AYURVEDIC PRESCRIPTION &nbsp;|&nbsp; KayaSparsha Clinic &nbsp;|&nbsp; Valid for 30 days from date of issue
+  </div>
+</div>
+<script>window.onload = function() { window.print(); }</script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  if (win) {
+    win.document.write(html);
+    win.document.close();
+  }
+}
+
+function printInvoice(inv) {
+  const items = inv.items || [];
+  const statusColors = { paid: '#15803d', pending: '#b45309', partial: '#1d4ed8' };
+  const statusBg = { paid: '#dcfce7', pending: '#fef9c3', partial: '#dbeafe' };
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Invoice — ${inv.invoice_id}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; color: #1a1a1a; background: #fff; padding: 0; }
+    .page { max-width: 800px; margin: 0 auto; padding: 30px 40px 40px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; padding-bottom: 20px; border-bottom: 3px solid #1a3a2a; }
+    .clinic-name { font-size: 24px; font-weight: bold; color: #1a3a2a; }
+    .clinic-sub { font-size: 12px; color: #555; margin-top: 4px; }
+    .invoice-title { font-size: 32px; font-weight: bold; color: #1a3a2a; text-align: right; }
+    .invoice-id { font-size: 13px; color: #555; text-align: right; margin-top: 4px; }
+    .meta-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+    .meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; }
+    .meta-box .title { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .meta-box .val { font-size: 14px; font-weight: 600; }
+    .meta-box .sub { font-size: 12px; color: #555; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    thead tr { background: #1a3a2a; color: #fff; }
+    th { padding: 10px 12px; text-align: left; font-size: 13px; }
+    td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+    tr:last-child td { border-bottom: none; }
+    .totals { width: 280px; margin-left: auto; }
+    .totals-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }
+    .totals-row.total { font-weight: bold; font-size: 16px; border-top: 2px solid #1a3a2a; padding-top: 10px; margin-top: 4px; color: #1a3a2a; }
+    .status-badge { display: inline-block; padding: 4px 14px; border-radius: 12px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; background: ${statusBg[inv.payment_status] || '#f1f5f9'}; color: ${statusColors[inv.payment_status] || '#475569'}; }
+    .footer { margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 16px; text-align: center; font-size: 12px; color: #64748b; }
+    @media print { @page { margin: 15mm; size: A4; } }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <div>
+      <div class="clinic-name">🌿 KayaSparsha Ayurvedic Clinic</div>
+      <div class="clinic-sub">Kengeri, Bangalore &nbsp;|&nbsp; +91 99000 00000 &nbsp;|&nbsp; support@kayasparsha.com</div>
+    </div>
+    <div>
+      <div class="invoice-title">INVOICE</div>
+      <div class="invoice-id">${inv.invoice_id}</div>
+      <div style="margin-top:8px;text-align:right;"><span class="status-badge">${(inv.payment_status || 'pending').toUpperCase()}</span></div>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <div class="meta-box">
+      <div class="title">Bill To</div>
+      <div class="val">${inv.patient_name || '—'}</div>
+      <div class="sub">${inv.patient_phone || ''}</div>
+      <div class="sub">${inv.patient_email || ''}</div>
+      <div class="sub">${inv.patient_address || ''}</div>
+    </div>
+    <div class="meta-box">
+      <div class="title">Invoice Details</div>
+      <div class="sub">Date: <strong>${new Date(inv.issued_date || inv.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })}</strong></div>
+      <div class="sub" style="margin-top:4px;">Doctor: ${inv.doctor_name || '—'}</div>
+      <div class="sub" style="margin-top:4px;">Payment: ${inv.payment_method || 'Not specified'}</div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Service / Description</th>
+        <th style="text-align:center;">Qty</th>
+        <th style="text-align:right;">Unit Price</th>
+        <th style="text-align:right;">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${items.map((item, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td>${item.service_name || item.description || '—'}</td>
+          <td style="text-align:center;">${item.quantity}</td>
+          <td style="text-align:right;">₹${Number(item.unit_price).toFixed(2)}</td>
+          <td style="text-align:right;">₹${Number(item.total_price).toFixed(2)}</td>
+        </tr>
+      `).join('')}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <div class="totals-row"><span>Subtotal:</span><span>₹${Number(inv.subtotal || 0).toFixed(2)}</span></div>
+    <div class="totals-row"><span>Tax (5%):</span><span>₹${Number(inv.tax_amount || 0).toFixed(2)}</span></div>
+    <div class="totals-row total"><span>Total:</span><span>₹${Number(inv.total_amount || 0).toFixed(2)}</span></div>
+  </div>
+
+  <div class="footer">
+    Thank you for choosing KayaSparsha Ayurvedic Clinic &nbsp;🌿<br/>
+    This is a computer-generated invoice. For queries: support@kayasparsha.com
+  </div>
+</div>
+<script>window.onload = function() { window.print(); }</script>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  if (win) {
+    win.document.write(html);
+    win.document.close();
+  }
+}
+
 
 // ==================== LOGIN COMPONENT ====================
 export function Login({ onLogin }) {
@@ -55,32 +379,16 @@ export function Login({ onLogin }) {
       <div className="login-card">
         <h1>🌿 Kayasprasha Clinic</h1>
         <h2>AI SaaS Management System</h2>
-
         <form onSubmit={handleLogin}>
           <div className="form-group">
             <label>Email:</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              placeholder="your@email.com"
-            />
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="your@email.com" />
           </div>
-
           <div className="form-group">
             <label>Password:</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              placeholder="Enter password"
-            />
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Enter password" />
           </div>
-
           {error && <div className="error-message">{error}</div>}
-
           <button type="submit" disabled={loading} className="btn btn-primary">
             {loading ? 'Logging in...' : 'Login'}
           </button>
@@ -98,10 +406,8 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
       <div className="navbar-brand">
         <h1>🌿 Kayasprasha Clinic</h1>
       </div>
-
       <div className="navbar-menu">
         <button onClick={() => setCurrentPage('dashboard')} className="nav-btn">Dashboard</button>
-
         <button onClick={() => setCurrentPage('appointments')} className="nav-btn">📅 Appointments</button>
 
         {(user.role === 'receptionist' || user.role === 'admin') && (
@@ -111,8 +417,12 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
         {(user.role === 'doctor' || user.role === 'admin') && (
           <>
             <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">Medical Form</button>
-            <button onClick={() => setCurrentPage('prescriptions')} className="nav-btn">Prescriptions</button>
           </>
+        )}
+
+        {/* Prescriptions visible to doctor, admin, and receptionist (for printing) */}
+        {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
+          <button onClick={() => setCurrentPage('prescriptions')} className="nav-btn">💊 Prescriptions</button>
         )}
 
         {(user.role === 'receptionist' || user.role === 'admin') && (
@@ -127,7 +437,6 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
           </>
         )}
       </div>
-
       <div className="navbar-user">
         <span>{user.name} ({user.role})</span>
         <button onClick={onLogout} className="btn-logout">Logout</button>
@@ -140,7 +449,7 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
 // ==================== DASHBOARD COMPONENT ====================
 const STATUS_COLORS = {
   new:       { bg: '#eff6ff', color: '#1d4ed8', label: '🆕 New' },
-  contacted: { bg: '#fefce8', color: '#b45309', label: '📞 Contacted' },
+  contacted: { bg: '#fef9c3', color: '#92400e', label: '📞 Contacted' },
   booked:    { bg: '#f0fdf4', color: '#15803d', label: '✅ Booked' },
   cancelled: { bg: '#fef2f2', color: '#b91c1c', label: '❌ Cancelled' },
 };
@@ -186,7 +495,6 @@ export function Dashboard({ user, setCurrentPage }) {
   };
 
   const fmtDate = (iso) => iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-
   const TH = ({ children, w }) => <th style={{ padding: '9px 12px', fontWeight: 600, background: '#f1f5f9', textAlign: 'left', whiteSpace: 'nowrap', width: w }}>{children}</th>;
   const TD = ({ children, style }) => <td style={{ padding: '9px 12px', borderBottom: '1px solid #e2e8f0', verticalAlign: 'middle', ...style }}>{children}</td>;
 
@@ -195,7 +503,6 @@ export function Dashboard({ user, setCurrentPage }) {
       <h2 style={{ marginBottom: 6 }}>Welcome, {user.name}!</h2>
       <p style={{ color: '#64748b', marginBottom: 28, fontSize: 14 }}>Here's what's happening at the clinic today.</p>
 
-      {/* ── STAT CARDS ── */}
       <div className="dashboard-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px,1fr))', gap: 16, marginBottom: 36 }}>
         <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setCurrentPage('register-patient')}>
           <h3>Total Patients</h3>
@@ -218,7 +525,6 @@ export function Dashboard({ user, setCurrentPage }) {
         )}
       </div>
 
-      {/* ── NEW WEBSITE ENQUIRIES ── */}
       <div style={{ marginBottom: 40 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h3 style={{ margin: 0 }}>🆕 New Website / Chatbot Enquiries</h3>
@@ -229,11 +535,7 @@ export function Dashboard({ user, setCurrentPage }) {
         ) : (
           <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <TH>Name</TH><TH>Phone</TH><TH>Service Requested</TH><TH>Preferred Date/Time</TH><TH>Received</TH><TH>Action</TH>
-                </tr>
-              </thead>
+              <thead><tr><TH>Name</TH><TH>Phone</TH><TH>Service Requested</TH><TH>Preferred Date/Time</TH><TH>Received</TH><TH>Action</TH></tr></thead>
               <tbody>
                 {enquiries.map(a => (
                   <tr key={a.id} style={{ background: '#fff' }}>
@@ -245,7 +547,7 @@ export function Dashboard({ user, setCurrentPage }) {
                     <TD>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button onClick={() => updateStatus(a.id, 'contacted')} disabled={updatingId === a.id}
-                          className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#fefce8', color: '#b45309', border: '1px solid #d97706' }}>
+                          className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#fef9c3', color: '#92400e', border: '1px solid #d97706' }}>
                           📞 Contacted
                         </button>
                         <button onClick={() => updateStatus(a.id, 'booked')} disabled={updatingId === a.id}
@@ -262,7 +564,6 @@ export function Dashboard({ user, setCurrentPage }) {
         )}
       </div>
 
-      {/* ── RECENT PATIENTS ── */}
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h3 style={{ margin: 0 }}>👥 Recent Patients</h3>
@@ -275,17 +576,11 @@ export function Dashboard({ user, setCurrentPage }) {
         ) : (
           <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <TH>Patient ID</TH><TH>Name</TH><TH>Age / Sex</TH><TH>Phone</TH><TH>Registered On</TH><TH>Action</TH>
-                </tr>
-              </thead>
+              <thead><tr><TH>Patient ID</TH><TH>Name</TH><TH>Age / Sex</TH><TH>Phone</TH><TH>Registered On</TH><TH>Action</TH></tr></thead>
               <tbody>
                 {(stats.recent_patients || []).map(p => (
                   <tr key={p.id} style={{ background: '#fff' }}>
-                    <TD>
-                      <code style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: 4, fontSize: 13, fontWeight: 600, color: '#1d4ed8' }}>{p.patient_id}</code>
-                    </TD>
+                    <TD><code style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: 4, fontSize: 13, fontWeight: 600, color: '#1d4ed8' }}>{p.patient_id}</code></TD>
                     <TD style={{ fontWeight: 500 }}>{p.name}</TD>
                     <TD style={{ color: '#475569' }}>{p.age ? `${p.age} yrs` : '—'}{p.sex ? ` / ${p.sex}` : ''}</TD>
                     <TD><a href={`tel:${p.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{p.phone}</a></TD>
@@ -314,8 +609,6 @@ export function PatientRegistration({ user }) {
   const [loading, setLoading]   = useState(false);
   const [message, setMessage]   = useState('');
   const [lastPatientId, setLastPatientId] = useState('');
-
-  // Patient list state
   const [patients, setPatients] = useState([]);
   const [listLoading, setListLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -328,11 +621,8 @@ export function PatientRegistration({ user }) {
       const res = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
       const data = await res.json();
       setPatients(data.patients || []);
-    } catch (e) {
-      console.error('Failed to load patients', e);
-    } finally {
-      setListLoading(false);
-    }
+    } catch (e) { console.error('Failed to load patients', e); }
+    finally { setListLoading(false); }
   };
 
   const handleChange = (e) => {
@@ -355,7 +645,7 @@ export function PatientRegistration({ user }) {
         setLastPatientId(data.patient.patient_id);
         setMessage('success');
         setFormData(emptyForm);
-        fetchPatients(); // refresh list
+        fetchPatients();
       } else {
         setMessage(data.message || 'Error registering patient');
       }
@@ -376,13 +666,11 @@ export function PatientRegistration({ user }) {
 
   return (
     <div className="page-container" style={{ maxWidth: 1100 }}>
-
-      {/* ── CLARIFICATION BANNER ── */}
       <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '12px 16px', marginBottom: 24, fontSize: 13, color: '#1e40af' }}>
         <strong>📋 Register Patient vs Book Appointment</strong><br />
         <span style={{ color: '#1e3a8a' }}>
           <b>Register Patient</b> creates a permanent medical record with a unique KY-ID — do this once for every new patient visiting the clinic.<br />
-          <b>Appointments</b> (from the website chatbot or enquiry form) are managed separately under the <b>📅 Appointments</b> tab. Once contacted, you can mark them as Booked and register them as a patient here.
+          <b>Appointments</b> (from the website chatbot or enquiry form) are managed separately under the <b>📅 Appointments</b> tab.
         </span>
       </div>
 
@@ -424,7 +712,6 @@ export function PatientRegistration({ user }) {
             <input type="number" name="age" value={formData.age} onChange={handleChange} placeholder="Age in years" min="0" max="120" />
           </div>
         </div>
-
         <div className="form-row">
           <div className="form-group">
             <label>Phone *</label>
@@ -442,7 +729,6 @@ export function PatientRegistration({ user }) {
             </select>
           </div>
         </div>
-
         <div className="form-row">
           <div className="form-group">
             <label>Address</label>
@@ -457,33 +743,22 @@ export function PatientRegistration({ user }) {
             <input type="text" name="pincode" value={formData.pincode} onChange={handleChange} placeholder="560060" />
           </div>
         </div>
-
         <div className="form-group">
           <label>Known Allergies</label>
           <textarea name="allergies" value={formData.allergies} onChange={handleChange} placeholder="List any known allergies or leave blank" rows="2" />
         </div>
-
         <button type="submit" disabled={loading} className="btn btn-primary">
           {loading ? 'Registering…' : '✅ Register Patient'}
         </button>
       </form>
 
-      {/* ── ALL PATIENTS LIST ── */}
       <div style={{ marginTop: 40 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
           <h3 style={{ margin: 0 }}>All Registered Patients ({patients.length})</h3>
-          <input
-            type="text"
-            placeholder="Search by name, ID or phone…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            style={{ padding: '8px 14px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, width: 260, color: '#1a1a1a', background: '#ffffff' }}
-          />
+          <input type="text" placeholder="Search by name, ID or phone…" value={search} onChange={e => setSearch(e.target.value)}
+            style={{ padding: '8px 14px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, width: 260, color: '#1a1a1a', background: '#ffffff' }} />
         </div>
-
-        {listLoading ? (
-          <p style={{ color: '#64748b' }}>Loading patients…</p>
-        ) : filtered.length === 0 ? (
+        {listLoading ? <p style={{ color: '#64748b' }}>Loading patients…</p> : filtered.length === 0 ? (
           <p style={{ color: '#64748b' }}>{search ? 'No patients match your search.' : 'No patients registered yet.'}</p>
         ) : (
           <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
@@ -498,9 +773,7 @@ export function PatientRegistration({ user }) {
               <tbody>
                 {filtered.map(p => (
                   <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '9px 12px' }}>
-                      <code style={{ background: '#eff6ff', padding: '2px 8px', borderRadius: 4, fontWeight: 700, fontSize: 12, color: '#1d4ed8' }}>{p.patient_id}</code>
-                    </td>
+                    <td style={{ padding: '9px 12px' }}><code style={{ background: '#eff6ff', padding: '2px 8px', borderRadius: 4, fontWeight: 700, fontSize: 12, color: '#1d4ed8' }}>{p.patient_id}</code></td>
                     <td style={{ padding: '9px 12px', fontWeight: 500 }}>{p.name}</td>
                     <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{p.age ? `${p.age}y` : '—'}{p.sex ? ` / ${p.sex}` : ''}</td>
                     <td style={{ padding: '9px 12px' }}><a href={`tel:${p.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{p.phone}</a></td>
@@ -521,41 +794,41 @@ export function PatientRegistration({ user }) {
 
 // ==================== MEDICAL FORM COMPONENT ====================
 export function MedicalForm({ user }) {
-  const emptyForm = {
+  const emptyMedForm = {
     chief_complaint: '', previous_medical_history: '', family_history: '',
     current_medications: '', examination_findings: '', diagnosis: '',
     treatment_notes: '', is_follow_up: false,
   };
+  const emptyRxForm = {
+    oral_medications: '', panchakarma_therapies: '', duration_days: '',
+    dietary_advice: '', lifestyle_advice: '', precautions: '',
+  };
 
-  // Patient dropdown
-  const [patients, setPatients]         = useState([]);
+  const [patients, setPatients]               = useState([]);
   const [patientsLoading, setPatientsLoading] = useState(true);
-  const [selectedDbId, setSelectedDbId] = useState('');   // integer PK sent to API
-  const [selectedInfo, setSelectedInfo] = useState(null); // full patient obj for display
+  const [selectedDbId, setSelectedDbId]       = useState('');
+  const [selectedInfo, setSelectedInfo]       = useState(null);
 
-  const [formData, setFormData] = useState(emptyForm);
-  const [loading, setLoading]   = useState(false);
-  const [message, setMessage]   = useState({ text: '', type: '' });
+  const [formData, setFormData]   = useState(emptyMedForm);
+  const [loading, setLoading]     = useState(false);
+  const [message, setMessage]     = useState({ text: '', type: '' });
+
+  // Prescription step
+  const [savedRecord, setSavedRecord] = useState(null); // after medical form saved
+  const [rxForm, setRxForm]           = useState(emptyRxForm);
+  const [rxLoading, setRxLoading]     = useState(false);
+  const [savedRx, setSavedRx]         = useState(null); // after prescription saved
 
   useEffect(() => { fetchPatients(); }, []);
 
   const fetchPatients = async () => {
     setPatientsLoading(true);
     try {
-      const res  = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
+      const res = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
       const data = await res.json();
       setPatients(data.patients || []);
-    } catch (e) {
-      console.error('Failed to load patients', e);
-    } finally {
-      setPatientsLoading(false);
-    }
-  };
-
-  const handlePatientSelect = (e) => {
-    const dbId = e.target.value;
-    setSelectedDbId(dbId);
-    setSelectedInfo(patients.find(p => String(p.id) === dbId) || null);
+    } catch (e) { console.error('Failed to load patients', e); }
+    finally { setPatientsLoading(false); }
   };
 
   const handleChange = (e) => {
@@ -565,7 +838,7 @@ export function MedicalForm({ user }) {
 
   const showMsg = (text, type = 'success') => {
     setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
+    setTimeout(() => setMessage({ text: '', type: '' }), 6000);
   };
 
   const handleSubmit = async (e) => {
@@ -573,17 +846,16 @@ export function MedicalForm({ user }) {
     if (!selectedDbId) { showMsg('Please select a patient.', 'error'); return; }
     setLoading(true);
     try {
-      const res  = await fetch(`${API_URL}/medical-records`, {
+      const res = await fetch(`${API_URL}/medical-records`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify({ patient_id: parseInt(selectedDbId), ...formData })
       });
       const data = await res.json();
       if (res.ok) {
-        showMsg(`Medical record saved for ${selectedInfo?.name || 'patient'}! Record ID: ${data.record?.id}`);
-        setFormData(emptyForm);
-        setSelectedDbId('');
-        setSelectedInfo(null);
+        showMsg(`Medical record saved for ${selectedInfo?.name || 'patient'}! Now generate the prescription below.`);
+        setSavedRecord(data.record);
+        setFormData(emptyMedForm);
       } else {
         showMsg(data.message || 'Failed to save medical record.', 'error');
       }
@@ -594,11 +866,72 @@ export function MedicalForm({ user }) {
     }
   };
 
+  const handleRxChange = (e) => {
+    const { name, value } = e.target;
+    setRxForm(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSaveRx = async (e) => {
+    e.preventDefault();
+    if (!savedRecord) return;
+    setRxLoading(true);
+    try {
+      // Convert multiline text to arrays
+      const oralMeds = rxForm.oral_medications.split('\n').map(s => s.trim()).filter(Boolean);
+      const therapies = rxForm.panchakarma_therapies.split('\n').map(s => s.trim()).filter(Boolean);
+
+      const res = await fetch(`${API_URL}/prescriptions`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify({
+          patient_id: savedRecord.patient_id,
+          medical_record_id: savedRecord.id,
+          oral_medications: oralMeds,
+          panchakarma_therapies: therapies,
+          duration_days: rxForm.duration_days ? parseInt(rxForm.duration_days) : null,
+          dietary_advice: rxForm.dietary_advice,
+          lifestyle_advice: rxForm.lifestyle_advice,
+          precautions: rxForm.precautions,
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg('Prescription saved successfully!');
+        const rxData = {
+          ...data.prescription,
+          diagnosis: formData.diagnosis || savedRecord.diagnosis,
+          chief_complaint: savedRecord.chief_complaint,
+        };
+        setSavedRx(rxData);
+        setRxForm(emptyRxForm);
+      } else {
+        showMsg(data.message || 'Failed to save prescription.', 'error');
+      }
+    } catch (err) {
+      showMsg('Network error. Please try again.', 'error');
+    } finally {
+      setRxLoading(false);
+    }
+  };
+
+  const handlePrintRx = () => {
+    if (!savedRx) return;
+    printPrescription(savedRx, selectedInfo);
+  };
+
+  const handleStartNew = () => {
+    setSavedRecord(null);
+    setSavedRx(null);
+    setSelectedDbId('');
+    setSelectedInfo(null);
+    setRxForm(emptyRxForm);
+  };
+
   return (
-    <div className="page-container" style={{ maxWidth: 860 }}>
-      <h2 style={{ marginBottom: 6 }}>Medical Form</h2>
+    <div className="page-container" style={{ maxWidth: 900 }}>
+      <h2 style={{ marginBottom: 6 }}>Medical Form &amp; Prescription</h2>
       <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
-        Select a patient from the dropdown, fill in clinical details, then save.
+        Select a patient → fill clinical details → save → generate prescription → print/download.
       </p>
 
       {message.text && (
@@ -607,122 +940,205 @@ export function MedicalForm({ user }) {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="medical-form">
+      {/* ── STEP 1: Medical Form ── */}
+      {!savedRecord && (
+        <form onSubmit={handleSubmit} className="medical-form">
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 24 }}>
+            <h3 style={{ margin: '0 0 16px', color: '#1e293b', fontSize: 16 }}>Step 1 — Select Patient & Fill Medical Details</h3>
 
-        {/* ── PATIENT SELECTOR ── */}
-        <div className="form-group" style={{ marginBottom: 8 }}>
-          <label style={{ fontWeight: 600 }}>Select Patient *</label>
-          {patientsLoading ? (
-            <p style={{ color: '#64748b', fontSize: 13 }}>Loading patient list…</p>
-          ) : patients.length === 0 ? (
-            <p style={{ color: '#dc2626', fontSize: 13 }}>No registered patients found. Please register a patient first.</p>
-          ) : (
-            <select
-              value={selectedDbId}
-              onChange={handlePatientSelect}
-              required
-              style={{ width: '100%', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#1a1a1a', background: '#ffffff' }}
-            >
-              <option value="">— Choose a patient —</option>
-              {patients.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.patient_id} — {p.name}{p.age ? ` (${p.age}y` : ''}{p.sex ? `, ${p.sex})` : p.age ? ')' : ''}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* Selected patient info strip */}
-        {selectedInfo && (
-          <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '10px 16px', marginBottom: 24, fontSize: 13, display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-            <span>📋 <strong>{selectedInfo.patient_id}</strong></span>
-            <span>👤 {selectedInfo.name}</span>
-            {selectedInfo.age && <span>🎂 {selectedInfo.age} yrs</span>}
-            {selectedInfo.sex && <span>⚥ {selectedInfo.sex}</span>}
-            {selectedInfo.phone && <span>📞 {selectedInfo.phone}</span>}
-            {selectedInfo.blood_group && <span>🩸 {selectedInfo.blood_group}</span>}
+            {patientsLoading ? (
+              <p style={{ color: '#64748b', fontSize: 13 }}>Loading patient list…</p>
+            ) : patients.length === 0 ? (
+              <p style={{ color: '#dc2626', fontSize: 13 }}>No registered patients. Please register a patient first.</p>
+            ) : (
+              <PatientSelect
+                patients={patients}
+                value={selectedDbId}
+                onChange={(dbId, pat) => { setSelectedDbId(dbId); setSelectedInfo(pat); }}
+                required
+                label="Select Patient *"
+              />
+            )}
           </div>
-        )}
 
-        {/* ── CLINICAL FIELDS ── */}
-        <div className="form-group">
-          <label>Chief Complaint *</label>
-          <textarea name="chief_complaint" value={formData.chief_complaint} onChange={handleChange}
-            placeholder="Main reason for today's visit" rows="3" required />
-        </div>
-
-        <div className="form-row">
           <div className="form-group">
-            <label>Previous Medical History</label>
-            <textarea name="previous_medical_history" value={formData.previous_medical_history} onChange={handleChange}
-              placeholder="Past illnesses, surgeries, hospitalizations" rows="3" />
+            <label>Chief Complaint *</label>
+            <textarea name="chief_complaint" value={formData.chief_complaint} onChange={handleChange}
+              placeholder="Main reason for today's visit" rows="3" required />
           </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label>Previous Medical History</label>
+              <textarea name="previous_medical_history" value={formData.previous_medical_history} onChange={handleChange}
+                placeholder="Past illnesses, surgeries, hospitalizations" rows="3" />
+            </div>
+            <div className="form-group">
+              <label>Family History</label>
+              <textarea name="family_history" value={formData.family_history} onChange={handleChange}
+                placeholder="Hereditary conditions in family" rows="3" />
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label>Current Medications</label>
+              <textarea name="current_medications" value={formData.current_medications} onChange={handleChange}
+                placeholder="Ongoing medications, supplements" rows="3" />
+            </div>
+            <div className="form-group">
+              <label>Examination Findings</label>
+              <textarea name="examination_findings" value={formData.examination_findings} onChange={handleChange}
+                placeholder="Pulse (Nadi), tongue, eyes, physical exam" rows="3" />
+            </div>
+          </div>
+
           <div className="form-group">
-            <label>Family History</label>
-            <textarea name="family_history" value={formData.family_history} onChange={handleChange}
-              placeholder="Hereditary conditions in family" rows="3" />
+            <label>Diagnosis *</label>
+            <textarea name="diagnosis" value={formData.diagnosis} onChange={handleChange}
+              placeholder="Ayurvedic and/or clinical diagnosis" rows="3" required />
           </div>
-        </div>
 
-        <div className="form-row">
           <div className="form-group">
-            <label>Current Medications</label>
-            <textarea name="current_medications" value={formData.current_medications} onChange={handleChange}
-              placeholder="Ongoing medications, supplements" rows="3" />
+            <label>Treatment Plan / Notes</label>
+            <textarea name="treatment_notes" value={formData.treatment_notes} onChange={handleChange}
+              placeholder="Therapies prescribed, oils to use, duration, lifestyle guidance" rows="4" />
           </div>
-          <div className="form-group">
-            <label>Examination Findings</label>
-            <textarea name="examination_findings" value={formData.examination_findings} onChange={handleChange}
-              placeholder="Pulse (Nadi), tongue, eyes, physical exam" rows="3" />
+
+          <div className="form-group checkbox" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input type="checkbox" name="is_follow_up" id="is_follow_up" checked={formData.is_follow_up} onChange={handleChange} />
+            <label htmlFor="is_follow_up" style={{ fontWeight: 400, cursor: 'pointer' }}>This is a follow-up visit</label>
+          </div>
+
+          <button type="submit" disabled={loading || !selectedDbId} className="btn btn-primary" style={{ marginTop: 8 }}>
+            {loading ? 'Saving…' : '💾 Save Medical Record → Proceed to Prescription'}
+          </button>
+        </form>
+      )}
+
+      {/* ── STEP 2: Prescription Form ── */}
+      {savedRecord && !savedRx && (
+        <div>
+          <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '14px 18px', marginBottom: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: 22 }}>✅</span>
+            <div>
+              <strong style={{ color: '#15803d' }}>Medical record saved!</strong>
+              <div style={{ color: '#166534', fontSize: 13, marginTop: 2 }}>
+                Record ID: <strong>#{savedRecord.id}</strong> for patient <strong>{selectedInfo?.name}</strong>.
+                Now fill the prescription below.
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveRx}>
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 16 }}>
+              <h3 style={{ margin: '0 0 16px', color: '#1e293b', fontSize: 16 }}>Step 2 — Generate Prescription</h3>
+
+              <div className="form-group">
+                <label>Oral Medications <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>(one per line: Medicine – Dose – Frequency – Duration)</span></label>
+                <textarea name="oral_medications" value={rxForm.oral_medications} onChange={handleRxChange}
+                  placeholder={"Triphala Churna – 5g – Twice daily – 30 days\nAshwagandha – 2 capsules – Once at bedtime – 60 days"}
+                  rows="5" style={{ fontFamily: 'monospace', fontSize: 13 }} />
+              </div>
+
+              <div className="form-group">
+                <label>Panchakarma / Therapies <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>(one per line: Therapy – Duration)</span></label>
+                <textarea name="panchakarma_therapies" value={rxForm.panchakarma_therapies} onChange={handleRxChange}
+                  placeholder={"Abhyanga – 45 mins, daily for 7 days\nShirodhara – 30 mins, 3 times a week"}
+                  rows="4" style={{ fontFamily: 'monospace', fontSize: 13 }} />
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Duration (days)</label>
+                  <input type="number" name="duration_days" value={rxForm.duration_days} onChange={handleRxChange}
+                    placeholder="e.g. 30" min="1" max="365" />
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Dietary Advice</label>
+                  <textarea name="dietary_advice" value={rxForm.dietary_advice} onChange={handleRxChange}
+                    placeholder="Food to eat, food to avoid, eating timings…" rows="3" />
+                </div>
+                <div className="form-group">
+                  <label>Lifestyle Advice</label>
+                  <textarea name="lifestyle_advice" value={rxForm.lifestyle_advice} onChange={handleRxChange}
+                    placeholder="Sleep schedule, yoga, exercise, stress management…" rows="3" />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label>Precautions</label>
+                <textarea name="precautions" value={rxForm.precautions} onChange={handleRxChange}
+                  placeholder="Things to avoid, warning signs to watch for…" rows="3" />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <button type="submit" disabled={rxLoading} className="btn btn-primary">
+                {rxLoading ? 'Saving Prescription…' : '💊 Save Prescription'}
+              </button>
+              <button type="button" className="btn" onClick={handleStartNew}>
+                ← Start New Patient
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ── STEP 3: Print / Done ── */}
+      {savedRx && (
+        <div style={{ background: '#f0fdf4', border: '2px solid #86efac', borderRadius: 10, padding: '24px', textAlign: 'center' }}>
+          <div style={{ fontSize: 48, marginBottom: 12 }}>💊</div>
+          <h3 style={{ color: '#15803d', marginBottom: 6 }}>Prescription Saved!</h3>
+          <p style={{ color: '#166534', marginBottom: 8, fontSize: 14 }}>
+            Rx ID: <strong>{savedRx.prescription_id}</strong> for <strong>{selectedInfo?.name}</strong>
+          </p>
+          <p style={{ color: '#555', fontSize: 13, marginBottom: 20 }}>
+            The prescription is now visible in the Prescriptions tab for the receptionist to print.
+          </p>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button className="btn btn-primary" onClick={handlePrintRx}>
+              🖨️ Print / Download PDF
+            </button>
+            <button className="btn" onClick={handleStartNew}>
+              ➕ New Consultation
+            </button>
           </div>
         </div>
-
-        <div className="form-group">
-          <label>Diagnosis *</label>
-          <textarea name="diagnosis" value={formData.diagnosis} onChange={handleChange}
-            placeholder="Ayurvedic and/or clinical diagnosis" rows="3" required />
-        </div>
-
-        <div className="form-group">
-          <label>Treatment Plan / Notes</label>
-          <textarea name="treatment_notes" value={formData.treatment_notes} onChange={handleChange}
-            placeholder="Therapies prescribed, oils to use, duration, lifestyle guidance" rows="4" />
-        </div>
-
-        <div className="form-group checkbox" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <input type="checkbox" name="is_follow_up" id="is_follow_up" checked={formData.is_follow_up} onChange={handleChange} />
-          <label htmlFor="is_follow_up" style={{ fontWeight: 400, cursor: 'pointer' }}>This is a follow-up visit</label>
-        </div>
-
-        <button type="submit" disabled={loading || !selectedDbId} className="btn btn-primary" style={{ marginTop: 8 }}>
-          {loading ? 'Saving…' : '💾 Save Medical Record'}
-        </button>
-      </form>
+      )}
     </div>
   );
 }
 
 
 // ==================== PRESCRIPTION VIEW COMPONENT ====================
-export function PrescriptionView() {
+export function PrescriptionView({ user }) {
   const [prescriptions, setPrescriptions] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
+  const [patients, setPatients]           = useState([]);
+  const [loading, setLoading]             = useState(true);
+  const [error, setError]                 = useState('');
+  const [search, setSearch]               = useState('');
 
   useEffect(() => {
-    fetchPrescriptions();
+    fetchData();
   }, []);
 
-  const fetchPrescriptions = async () => {
+  const fetchData = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API_URL}/prescriptions`, { headers: getAuthHeader() });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setPrescriptions(data.prescriptions || []);
+      const [rxRes, patRes] = await Promise.all([
+        fetch(`${API_URL}/prescriptions`, { headers: getAuthHeader() }),
+        fetch(`${API_URL}/patients`,      { headers: getAuthHeader() }),
+      ]);
+      if (!rxRes.ok) throw new Error(`HTTP ${rxRes.status}`);
+      const rxData  = await rxRes.json();
+      const patData = await patRes.json();
+      setPrescriptions(rxData.prescriptions || []);
+      setPatients(patData.patients || []);
     } catch (err) {
       setError('Failed to load prescriptions. Please try again.');
       console.error('Error fetching prescriptions:', err);
@@ -741,19 +1157,26 @@ export function PrescriptionView() {
     (p.patient_name || '').toLowerCase().includes(search.toLowerCase())
   );
 
+  const handlePrint = (rx) => {
+    const patient = patients.find(p => p.id === rx.patient_id) || null;
+    printPrescription(rx, patient);
+  };
+
   return (
     <div className="page-container" style={{ maxWidth: 1100 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-        <h2 style={{ margin: 0 }}>💊 Prescriptions</h2>
+        <div>
+          <h2 style={{ margin: 0 }}>💊 Prescriptions</h2>
+          {user?.role === 'receptionist' && (
+            <p style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>
+              View and print prescriptions generated by doctors.
+            </p>
+          )}
+        </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <input
-            type="text"
-            placeholder="Search by ID or patient name…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            style={{ padding: '7px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, minWidth: 220 }}
-          />
-          <button className="btn" style={{ fontSize: 13 }} onClick={fetchPrescriptions}>🔄 Refresh</button>
+          <input type="text" placeholder="Search by ID or patient name…" value={search} onChange={e => setSearch(e.target.value)}
+            style={{ padding: '7px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, minWidth: 220, color: '#1a1a1a', background: '#fff' }} />
+          <button className="btn" style={{ fontSize: 13 }} onClick={fetchData}>🔄 Refresh</button>
         </div>
       </div>
 
@@ -771,24 +1194,34 @@ export function PrescriptionView() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: '#f8fafc' }}>
-                {['Rx ID', 'Patient', 'Doctor', 'Date', 'Duration', 'Medications'].map(h => (
+                {['Rx ID', 'Patient', 'Doctor', 'Date', 'Duration', 'Medications', 'Actions'].map(h => (
                   <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', fontSize: 13 }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {filtered.map((rx, i) => (
-                <tr key={rx.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
-                  <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontSize: 13, color: '#4f46e5' }}>{rx.prescription_id}</td>
-                  <td style={{ padding: '9px 12px', fontWeight: 500 }}>{rx.patient_name || `ID: ${rx.patient_id}`}</td>
-                  <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{rx.doctor_name || '—'}</td>
-                  <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13, whiteSpace: 'nowrap' }}>{fmtDate(rx.created_at)}</td>
-                  <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13 }}>{rx.duration_days ? `${rx.duration_days} days` : '—'}</td>
-                  <td style={{ padding: '9px 12px', fontSize: 13, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={rx.oral_medications}>
-                    {rx.oral_medications || <span style={{ color: '#94a3b8' }}>—</span>}
-                  </td>
-                </tr>
-              ))}
+              {filtered.map((rx, i) => {
+                const meds = Array.isArray(rx.oral_medications)
+                  ? rx.oral_medications.join(', ')
+                  : (rx.oral_medications || '');
+                return (
+                  <tr key={rx.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
+                    <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontSize: 13, color: '#4f46e5' }}>{rx.prescription_id}</td>
+                    <td style={{ padding: '9px 12px', fontWeight: 500 }}>{rx.patient_name || `ID: ${rx.patient_id}`}</td>
+                    <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{rx.doctor_name || '—'}</td>
+                    <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13, whiteSpace: 'nowrap' }}>{fmtDate(rx.created_at)}</td>
+                    <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13 }}>{rx.duration_days ? `${rx.duration_days} days` : '—'}</td>
+                    <td style={{ padding: '9px 12px', fontSize: 13, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={meds}>
+                      {meds || <span style={{ color: '#94a3b8' }}>—</span>}
+                    </td>
+                    <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                      <button className="btn btn-primary" style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => handlePrint(rx)}>
+                        🖨️ Print / PDF
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           <p style={{ padding: '8px 12px', color: '#94a3b8', fontSize: 12 }}>
@@ -802,189 +1235,356 @@ export function PrescriptionView() {
 
 
 // ==================== INVOICE GENERATOR COMPONENT ====================
-export function InvoiceGenerator() {
-  const [patientId, setPatientId] = useState('');
-  const [invoiceItems, setInvoiceItems] = useState([]);
+export function InvoiceGenerator({ user }) {
+  const [patients, setPatients]           = useState([]);
+  const [patientsLoading, setPatientsLoading] = useState(true);
+  const [selectedPatientDbId, setSelectedPatientDbId] = useState('');
+  const [selectedPatient, setSelectedPatient]         = useState(null);
+
+  const [invoiceItems, setInvoiceItems]   = useState([]);
   const [selectedService, setSelectedService] = useState('');
-  const [quantity, setQuantity] = useState(1);
-  const [services, setServices] = useState([]);
+  const [quantity, setQuantity]           = useState(1);
+  const [services, setServices]           = useState([]);
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [notes, setNotes]                 = useState('');
+
+  const [creating, setCreating]           = useState(false);
+  const [message, setMessage]             = useState({ text: '', type: '' });
+  const [lastInvoice, setLastInvoice]     = useState(null);
+
+  // Invoice list
+  const [invoices, setInvoices]           = useState([]);
+  const [invLoading, setInvLoading]       = useState(true);
+  const [updatingInvId, setUpdatingInvId] = useState(null);
 
   useEffect(() => {
     fetchServices();
+    fetchPatients();
+    fetchInvoices();
   }, []);
 
   const fetchServices = async () => {
     try {
-      const response = await fetch(`${API_URL}/services`, {
-        headers: getAuthHeader()
-      });
-      const data = await response.json();
+      const res  = await fetch(`${API_URL}/services`, { headers: getAuthHeader() });
+      const data = await res.json();
       setServices(data.services || []);
-    } catch (error) {
-      console.error('Error fetching services:', error);
-    }
+    } catch (e) { console.error('Error fetching services', e); }
+  };
+
+  const fetchPatients = async () => {
+    setPatientsLoading(true);
+    try {
+      const res  = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
+      const data = await res.json();
+      setPatients(data.patients || []);
+    } catch (e) { console.error('Error fetching patients', e); }
+    finally { setPatientsLoading(false); }
+  };
+
+  const fetchInvoices = async () => {
+    setInvLoading(true);
+    try {
+      const res  = await fetch(`${API_URL}/invoices`, { headers: getAuthHeader() });
+      const data = await res.json();
+      setInvoices(data.invoices || []);
+    } catch (e) { console.error('Error fetching invoices', e); }
+    finally { setInvLoading(false); }
+  };
+
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
   };
 
   const addItem = () => {
-    if (selectedService && quantity > 0) {
-      const service = services.find(s => s.id === parseInt(selectedService));
-      if (service) {
-        setInvoiceItems([...invoiceItems, {
-          service_id: service.id,
-          description: service.service_name,
-          quantity: parseInt(quantity),
-          unit_price: service.price,
-          total_price: service.price * parseInt(quantity)
-        }]);
-        setSelectedService('');
-        setQuantity(1);
-      }
-    }
+    if (!selectedService || quantity < 1) return;
+    const service = services.find(s => s.id === parseInt(selectedService));
+    if (!service) return;
+    setInvoiceItems(prev => [...prev, {
+      service_id: service.id,
+      description: service.service_name,
+      quantity: parseInt(quantity),
+      unit_price: service.price,
+      total_price: service.price * parseInt(quantity)
+    }]);
+    setSelectedService('');
+    setQuantity(1);
   };
 
   const removeItem = (index) => {
-    setInvoiceItems(invoiceItems.filter((_, i) => i !== index));
+    setInvoiceItems(prev => prev.filter((_, i) => i !== index));
   };
 
   const handleCreateInvoice = async () => {
-    if (!patientId || invoiceItems.length === 0) {
-      alert('Please select patient and add items');
+    if (!selectedPatientDbId || invoiceItems.length === 0) {
+      showMsg('Please select a patient and add at least one item.', 'error');
       return;
     }
-
+    setCreating(true);
     try {
-      // Get patient ID first
-      const patientResponse = await fetch(`${API_URL}/patients`, {
-        headers: getAuthHeader()
-      });
-      const patientsData = await patientResponse.json();
-      const patientList = patientsData.patients || [];
-      const selectedPatient = patientList.find(p => p.patient_id === patientId);
-
-      if (!selectedPatient) {
-        alert('Patient not found');
-        return;
-      }
-
-      const response = await fetch(`${API_URL}/invoices`, {
+      const res = await fetch(`${API_URL}/invoices`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify({
-          patient_id: selectedPatient.id,
-          items: invoiceItems
+          patient_id: parseInt(selectedPatientDbId),
+          items: invoiceItems,
+          payment_method: paymentMethod || null,
+          notes: notes || null,
         })
       });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        alert(`Invoice created: ${data.invoice.invoice_id}`);
-        setPatientId('');
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`Invoice ${data.invoice.invoice_id} created successfully!`);
+        setLastInvoice(data.invoice);
+        setSelectedPatientDbId('');
+        setSelectedPatient(null);
         setInvoiceItems([]);
+        setPaymentMethod('');
+        setNotes('');
+        fetchInvoices();
+      } else {
+        showMsg(data.message || 'Error creating invoice', 'error');
       }
-    } catch (error) {
-      alert('Error creating invoice');
+    } catch (e) {
+      showMsg('Network error. Please try again.', 'error');
+    } finally {
+      setCreating(false);
     }
   };
 
+  const handleUpdatePaymentStatus = async (invoiceId, status) => {
+    setUpdatingInvId(invoiceId);
+    try {
+      const res = await fetch(`${API_URL}/invoices/${invoiceId}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ payment_status: status })
+      });
+      if (res.ok) {
+        fetchInvoices();
+      }
+    } catch (e) { console.error(e); }
+    finally { setUpdatingInvId(null); }
+  };
+
+  const sendOnWhatsApp = (inv) => {
+    const items = (inv.items || []).map(i => `  • ${i.service_name || i.description} × ${i.quantity} = ₹${Number(i.total_price).toFixed(2)}`).join('\n');
+    const text = encodeURIComponent(
+      `KayaSparsha Ayurvedic Clinic — Invoice Summary\n\n` +
+      `Invoice: ${inv.invoice_id}\nPatient: ${inv.patient_name || '—'}\nDate: ${new Date(inv.issued_date || inv.created_at).toLocaleDateString('en-IN')}\n\n` +
+      `Services:\n${items}\n\nTotal: ₹${Number(inv.total_amount).toFixed(2)} (incl. 5% tax)\nStatus: ${(inv.payment_status || 'pending').toUpperCase()}\n\nThank you for choosing KayaSparsha! 🌿`
+    );
+    const phone = inv.patient_phone ? inv.patient_phone.replace(/\D/g, '').replace(/^0/, '91') : WA_NUMBER;
+    window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  };
+
   const subtotal = invoiceItems.reduce((sum, item) => sum + item.total_price, 0);
-  const tax = subtotal * 0.05;
-  const total = subtotal + tax;
+  const tax      = subtotal * 0.05;
+  const total    = subtotal + tax;
+
+  const STATUS_BADGE = { paid: { bg: '#dcfce7', color: '#15803d' }, pending: { bg: '#fef9c3', color: '#92400e' }, partial: { bg: '#dbeafe', color: '#1d4ed8' } };
+  const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
   return (
-    <div className="page-container">
-      <h2>Invoice Generator</h2>
+    <div className="page-container" style={{ maxWidth: 1100 }}>
+      <h2 style={{ marginBottom: 6 }}>Invoice Generator</h2>
+      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>Create invoices for clinic patients, print PDF, and send via WhatsApp.</p>
+
+      {message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ marginBottom: 16 }}>
+          {message.text}
+        </div>
+      )}
+
+      {/* Last created invoice actions */}
+      {lastInvoice && (
+        <div style={{ background: '#f0fdf4', border: '2px solid #86efac', borderRadius: 10, padding: '18px 20px', marginBottom: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <strong style={{ color: '#15803d' }}>Invoice created: {lastInvoice.invoice_id}</strong>
+            <div style={{ color: '#166534', fontSize: 13 }}>Total: ₹{Number(lastInvoice.total_amount).toFixed(2)} | Status: {lastInvoice.payment_status}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button className="btn btn-primary" onClick={() => printInvoice(lastInvoice)}>🖨️ Print / PDF</button>
+            <button className="btn" style={{ background: '#25D366', color: '#fff', border: 'none' }} onClick={() => sendOnWhatsApp(lastInvoice)}>
+              💬 Send on WhatsApp
+            </button>
+            <button className="btn" style={{ fontSize: 12 }} onClick={() => setLastInvoice(null)}>✕ Dismiss</button>
+          </div>
+        </div>
+      )}
 
       <div className="invoice-form">
-        <div className="form-group">
-          <label>Patient ID *</label>
-          <input
-            type="text"
-            value={patientId}
-            onChange={(e) => setPatientId(e.target.value)}
-            placeholder="Enter Patient ID"
-          />
+        {/* Patient Selection */}
+        <div className="form-group" style={{ marginBottom: 20 }}>
+          {patientsLoading ? (
+            <p style={{ color: '#64748b' }}>Loading patients…</p>
+          ) : (
+            <PatientSelect
+              patients={patients}
+              value={selectedPatientDbId}
+              onChange={(dbId, pat) => { setSelectedPatientDbId(dbId); setSelectedPatient(pat); }}
+              required
+              label="Select Patient *"
+            />
+          )}
         </div>
 
-        <div className="service-selector">
-          <div className="form-row">
-            <div className="form-group">
-              <label>Select Service</label>
-              <select value={selectedService} onChange={(e) => setSelectedService(e.target.value)}>
-                <option value="">Choose a service</option>
-                {services.map(service => (
-                  <option key={service.id} value={service.id}>
-                    {service.service_name} (₹{service.price})
-                  </option>
-                ))}
-              </select>
+        {/* Service Selector */}
+        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px', marginBottom: 16 }}>
+          <h4 style={{ margin: '0 0 12px', fontSize: 14, color: '#374151' }}>Add Services</h4>
+          <div className="service-selector">
+            <div className="form-row" style={{ alignItems: 'flex-end', gap: 12 }}>
+              <div className="form-group" style={{ flex: 2 }}>
+                <label>Select Service</label>
+                <select value={selectedService} onChange={e => setSelectedService(e.target.value)}
+                  style={{ padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, width: '100%', color: '#1a1a1a', background: '#fff' }}>
+                  <option value="">Choose a service</option>
+                  {services.map(s => (
+                    <option key={s.id} value={s.id}>{s.service_name} (₹{s.price})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group" style={{ flex: 1 }}>
+                <label>Qty</label>
+                <input type="number" value={quantity} onChange={e => setQuantity(e.target.value)} min="1"
+                  style={{ padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, width: '100%' }} />
+              </div>
+              <button onClick={addItem} className="btn btn-primary" style={{ height: 40, whiteSpace: 'nowrap' }}>
+                ➕ Add
+              </button>
             </div>
-
-            <div className="form-group">
-              <label>Quantity</label>
-              <input
-                type="number"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                min="1"
-              />
-            </div>
-
-            <button onClick={addItem} className="btn btn-primary">
-              Add Item
-            </button>
           </div>
         </div>
 
-        <div className="invoice-items">
-          {invoiceItems.length > 0 && (
-            <table>
+        {/* Invoice Items Table */}
+        {invoiceItems.length > 0 && (
+          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0', marginBottom: 16 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr>
-                  <th>Description</th>
-                  <th>Qty</th>
-                  <th>Unit Price</th>
-                  <th>Total</th>
-                  <th>Action</th>
+                <tr style={{ background: '#f8fafc' }}>
+                  <th style={{ padding: '9px 12px', textAlign: 'left', fontWeight: 600, fontSize: 13 }}>Service</th>
+                  <th style={{ padding: '9px 12px', textAlign: 'center', fontWeight: 600, fontSize: 13 }}>Qty</th>
+                  <th style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 600, fontSize: 13 }}>Unit Price</th>
+                  <th style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 600, fontSize: 13 }}>Total</th>
+                  <th style={{ padding: '9px 12px', textAlign: 'center', fontWeight: 600, fontSize: 13 }}>Remove</th>
                 </tr>
               </thead>
               <tbody>
                 {invoiceItems.map((item, idx) => (
-                  <tr key={idx}>
-                    <td>{item.description}</td>
-                    <td>{item.quantity}</td>
-                    <td>₹{item.unit_price}</td>
-                    <td>₹{item.total_price}</td>
-                    <td>
-                      <button onClick={() => removeItem(idx)} className="btn-delete">
-                        ✕
-                      </button>
+                  <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '9px 12px', fontWeight: 500 }}>{item.description}</td>
+                    <td style={{ padding: '9px 12px', textAlign: 'center' }}>{item.quantity}</td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right' }}>₹{Number(item.unit_price).toFixed(2)}</td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 600 }}>₹{Number(item.total_price).toFixed(2)}</td>
+                    <td style={{ padding: '9px 12px', textAlign: 'center' }}>
+                      <button onClick={() => removeItem(idx)} style={{ background: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: 4, padding: '3px 8px', cursor: 'pointer', fontSize: 13 }}>✕</button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
+          </div>
+        )}
+
+        {/* Totals + Options */}
+        {invoiceItems.length > 0 && (
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px', marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div className="form-group">
+                  <label>Payment Method</label>
+                  <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}
+                    style={{ padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, width: '100%', color: '#1a1a1a', background: '#fff' }}>
+                    <option value="">Not specified</option>
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI / QR</option>
+                    <option value="card">Card</option>
+                    <option value="netbanking">Net Banking</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Notes</label>
+                  <input type="text" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Any additional notes…"
+                    style={{ padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, width: '100%' }} />
+                </div>
+              </div>
+              <div style={{ minWidth: 220 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 14 }}>
+                  <span>Subtotal:</span><span>₹{subtotal.toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 14, color: '#64748b' }}>
+                  <span>Tax (5%):</span><span>₹{tax.toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0 0', fontSize: 18, fontWeight: 700, borderTop: '2px solid #1a3a2a', color: '#1a3a2a' }}>
+                  <span>Total:</span><span>₹{total.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+
+            <button onClick={handleCreateInvoice} disabled={creating || !selectedPatientDbId} className="btn btn-primary btn-large" style={{ marginTop: 16, fontSize: 15, padding: '12px 32px' }}>
+              {creating ? 'Creating…' : '✅ Create Invoice'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Existing Invoices List */}
+      <div style={{ marginTop: 40 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}>All Invoices ({invoices.length})</h3>
+          <button className="btn" style={{ fontSize: 13 }} onClick={fetchInvoices}>🔄 Refresh</button>
         </div>
 
-        {invoiceItems.length > 0 && (
-          <div className="invoice-totals">
-            <div className="total-row">
-              <span>Subtotal:</span>
-              <span>₹{subtotal.toFixed(2)}</span>
-            </div>
-            <div className="total-row">
-              <span>Tax (5%):</span>
-              <span>₹{tax.toFixed(2)}</span>
-            </div>
-            <div className="total-row total">
-              <span>Total:</span>
-              <span>₹{total.toFixed(2)}</span>
-            </div>
-
-            <button onClick={handleCreateInvoice} className="btn btn-primary btn-large">
-              Create Invoice
-            </button>
+        {invLoading ? (
+          <p style={{ color: '#64748b' }}>Loading invoices…</p>
+        ) : invoices.length === 0 ? (
+          <p style={{ color: '#64748b' }}>No invoices yet.</p>
+        ) : (
+          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#f8fafc' }}>
+                  {['Invoice ID', 'Patient', 'Date', 'Total', 'Payment Status', 'Actions'].map(h => (
+                    <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', fontSize: 13, whiteSpace: 'nowrap' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv, i) => {
+                  const sb = STATUS_BADGE[inv.payment_status] || { bg: '#f1f5f9', color: '#475569' };
+                  return (
+                    <tr key={inv.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
+                      <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontSize: 13, color: '#4f46e5' }}>{inv.invoice_id}</td>
+                      <td style={{ padding: '9px 12px', fontWeight: 500 }}>{inv.patient_name || `ID: ${inv.patient_id}`}</td>
+                      <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13 }}>{fmtDate(inv.issued_date || inv.created_at)}</td>
+                      <td style={{ padding: '9px 12px', fontWeight: 600 }}>₹{Number(inv.total_amount).toFixed(2)}</td>
+                      <td style={{ padding: '9px 12px' }}>
+                        <select
+                          value={inv.payment_status}
+                          onChange={e => handleUpdatePaymentStatus(inv.invoice_id, e.target.value)}
+                          disabled={updatingInvId === inv.invoice_id}
+                          style={{ background: sb.bg, color: sb.color, border: `1px solid ${sb.color}40`, borderRadius: 6, padding: '3px 8px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="paid">Paid</option>
+                          <option value="partial">Partial</option>
+                        </select>
+                      </td>
+                      <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="btn" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => printInvoice(inv)}>
+                            🖨️ Print
+                          </button>
+                          <button className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#25D366', color: '#fff', border: 'none' }} onClick={() => sendOnWhatsApp(inv)}>
+                            💬 WA
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
@@ -995,138 +1595,240 @@ export function InvoiceGenerator() {
 
 // ==================== SERVICE MANAGEMENT COMPONENT ====================
 export function ServiceManagement() {
-  const [services, setServices] = useState([]);
-  const [formData, setFormData] = useState({
-    service_name: '',
-    category: 'other',
-    price: '',
-    description: ''
-  });
-  const [loading, setLoading] = useState(false);
+  const [services, setServices]     = useState([]);
+  const [loading, setLoading]       = useState(true);
+  const [message, setMessage]       = useState({ text: '', type: '' });
+  const [editingId, setEditingId]   = useState(null);
+  const [editData, setEditData]     = useState({});
 
-  useEffect(() => {
-    fetchServices();
-  }, []);
+  const emptyForm = { service_name: '', category: 'other', price: '', description: '' };
+  const [formData, setFormData]     = useState(emptyForm);
+  const [addLoading, setAddLoading] = useState(false);
+
+  useEffect(() => { fetchServices(); }, []);
 
   const fetchServices = async () => {
+    setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/services`, {
-        headers: getAuthHeader()
-      });
-      const data = await response.json();
+      const res  = await fetch(`${API_URL}/services?all=true`, { headers: getAuthHeader() });
+      const data = await res.json();
       setServices(data.services || []);
-    } catch (error) {
-      console.error('Error fetching services:', error);
-    }
+    } catch (e) { console.error('Error fetching services', e); }
+    finally { setLoading(false); }
   };
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   };
 
   const handleAddService = async (e) => {
     e.preventDefault();
-    setLoading(true);
-
+    setAddLoading(true);
     try {
-      const response = await fetch(`${API_URL}/services`, {
+      const res = await fetch(`${API_URL}/services`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify(formData)
       });
-
-      if (response.ok) {
+      const data = await res.json();
+      if (res.ok) {
+        showMsg(`Service "${formData.service_name}" added!`);
+        setFormData(emptyForm);
         fetchServices();
-        setFormData({ service_name: '', category: 'other', price: '', description: '' });
+      } else {
+        showMsg(data.message || 'Failed to add service', 'error');
       }
-    } catch (error) {
-      console.error('Error adding service:', error);
-    } finally {
-      setLoading(false);
-    }
+    } catch (e) { showMsg('Network error', 'error'); }
+    finally { setAddLoading(false); }
   };
 
-  return (
-    <div className="page-container">
-      <h2>Manage Services & Pricing</h2>
+  const handleUpdateService = async (serviceId) => {
+    try {
+      const res = await fetch(`${API_URL}/services/${serviceId}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify(editData)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showMsg('Service updated!');
+        setEditingId(null);
+        fetchServices();
+      } else {
+        showMsg(data.message || 'Update failed', 'error');
+      }
+    } catch (e) { showMsg('Network error', 'error'); }
+  };
 
-      <div className="services-container">
-        <div className="add-service">
-          <h3>Add New Service</h3>
+  const handleToggleActive = async (service) => {
+    try {
+      const res = await fetch(`${API_URL}/services/${service.id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ is_active: !service.is_active })
+      });
+      if (res.ok) {
+        showMsg(`"${service.service_name}" ${!service.is_active ? 'activated' : 'deactivated'}`);
+        fetchServices();
+      }
+    } catch (e) { showMsg('Network error', 'error'); }
+  };
+
+  const startEdit = (service) => {
+    setEditingId(service.id);
+    setEditData({
+      service_name: service.service_name,
+      category: service.category,
+      price: service.price,
+      description: service.description || ''
+    });
+  };
+
+  const CATS = { consultation: '🩺 Consultation', panchakarma: '🌿 Panchakarma', other: '⚙️ Other' };
+
+  return (
+    <div className="page-container" style={{ maxWidth: 1100 }}>
+      <h2 style={{ marginBottom: 6 }}>Manage Services &amp; Pricing</h2>
+      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>Add, edit, and activate/deactivate clinic services used in invoices.</p>
+
+      {message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ marginBottom: 16 }}>
+          {message.text}
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 24, alignItems: 'flex-start' }}>
+        {/* Add Service Form */}
+        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '20px' }}>
+          <h3 style={{ margin: '0 0 16px', fontSize: 16, color: '#1e293b' }}>➕ Add New Service</h3>
           <form onSubmit={handleAddService}>
             <div className="form-group">
               <label>Service Name *</label>
-              <input
-                type="text"
-                name="service_name"
-                value={formData.service_name}
-                onChange={handleChange}
-                required
-                placeholder="e.g., Abhyanga"
-              />
+              <input type="text" name="service_name" value={formData.service_name}
+                onChange={e => setFormData(p => ({ ...p, service_name: e.target.value }))}
+                required placeholder="e.g., Abhyanga" />
             </div>
-
             <div className="form-group">
               <label>Category</label>
-              <select name="category" value={formData.category} onChange={handleChange}>
+              <select name="category" value={formData.category}
+                onChange={e => setFormData(p => ({ ...p, category: e.target.value }))}>
                 <option value="consultation">Consultation</option>
                 <option value="panchakarma">Panchakarma</option>
                 <option value="other">Other</option>
               </select>
             </div>
-
             <div className="form-group">
               <label>Price (₹) *</label>
-              <input
-                type="number"
-                name="price"
-                value={formData.price}
-                onChange={handleChange}
-                required
-                placeholder="Service price"
-              />
+              <input type="number" name="price" value={formData.price}
+                onChange={e => setFormData(p => ({ ...p, price: e.target.value }))}
+                required placeholder="Service price" min="0" />
             </div>
-
             <div className="form-group">
               <label>Description</label>
-              <textarea
-                name="description"
-                value={formData.description}
-                onChange={handleChange}
-                placeholder="Service description"
-                rows="3"
-              />
+              <textarea name="description" value={formData.description}
+                onChange={e => setFormData(p => ({ ...p, description: e.target.value }))}
+                placeholder="Short description (optional)" rows="3" />
             </div>
-
-            <button type="submit" disabled={loading} className="btn btn-primary">
-              {loading ? 'Adding...' : 'Add Service'}
+            <button type="submit" disabled={addLoading} className="btn btn-primary" style={{ width: '100%' }}>
+              {addLoading ? 'Adding…' : '✅ Add Service'}
             </button>
           </form>
         </div>
 
-        <div className="services-list">
-          <h3>All Services</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Service Name</th>
-                <th>Category</th>
-                <th>Price</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {services.map(service => (
-                <tr key={service.id}>
-                  <td>{service.service_name}</td>
-                  <td>{service.category}</td>
-                  <td>₹{service.price}</td>
-                  <td>{service.is_active ? '✓ Active' : '✗ Inactive'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {/* Services List */}
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>All Services ({services.length})</h3>
+            <button className="btn" style={{ fontSize: 13 }} onClick={fetchServices}>🔄 Refresh</button>
+          </div>
+          {loading ? (
+            <p style={{ color: '#64748b' }}>Loading…</p>
+          ) : services.length === 0 ? (
+            <p style={{ color: '#64748b' }}>No services yet. Add one using the form.</p>
+          ) : (
+            <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: '#f8fafc' }}>
+                    {['Service Name', 'Category', 'Price', 'Status', 'Actions'].map(h => (
+                      <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', fontSize: 13 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {services.map((svc, i) => (
+                    <React.Fragment key={svc.id}>
+                      <tr style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa', opacity: svc.is_active ? 1 : 0.6 }}>
+                        {editingId === svc.id ? (
+                          <>
+                            <td style={{ padding: '8px 12px' }}>
+                              <input value={editData.service_name} onChange={e => setEditData(p => ({ ...p, service_name: e.target.value }))}
+                                style={{ padding: '6px 10px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 13, width: '100%' }} />
+                            </td>
+                            <td style={{ padding: '8px 12px' }}>
+                              <select value={editData.category} onChange={e => setEditData(p => ({ ...p, category: e.target.value }))}
+                                style={{ padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 12, color: '#1a1a1a', background: '#fff' }}>
+                                <option value="consultation">Consultation</option>
+                                <option value="panchakarma">Panchakarma</option>
+                                <option value="other">Other</option>
+                              </select>
+                            </td>
+                            <td style={{ padding: '8px 12px' }}>
+                              <input type="number" value={editData.price} onChange={e => setEditData(p => ({ ...p, price: e.target.value }))}
+                                style={{ padding: '6px 10px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 13, width: 90 }} min="0" />
+                            </td>
+                            <td style={{ padding: '8px 12px' }}>
+                              <span style={{ fontSize: 12, color: '#64748b' }}>Editing…</span>
+                            </td>
+                            <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button onClick={() => handleUpdateService(svc.id)} className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }}>
+                                  💾 Save
+                                </button>
+                                <button onClick={() => setEditingId(null)} className="btn" style={{ fontSize: 12, padding: '4px 10px' }}>
+                                  Cancel
+                                </button>
+                              </div>
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td style={{ padding: '9px 12px', fontWeight: 500 }}>
+                              {svc.service_name}
+                              {svc.description && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{svc.description}</div>}
+                            </td>
+                            <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{CATS[svc.category] || svc.category}</td>
+                            <td style={{ padding: '9px 12px', fontWeight: 600 }}>₹{Number(svc.price).toFixed(2)}</td>
+                            <td style={{ padding: '9px 12px' }}>
+                              <span style={{
+                                background: svc.is_active ? '#dcfce7' : '#f1f5f9',
+                                color: svc.is_active ? '#15803d' : '#64748b',
+                                padding: '2px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600
+                              }}>
+                                {svc.is_active ? '✓ Active' : '✗ Inactive'}
+                              </span>
+                            </td>
+                            <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button onClick={() => startEdit(svc)} className="btn" style={{ fontSize: 12, padding: '4px 10px' }}>
+                                  ✏️ Edit
+                                </button>
+                                <button onClick={() => handleToggleActive(svc)} className="btn"
+                                  style={{ fontSize: 12, padding: '4px 10px', background: svc.is_active ? '#fef2f2' : '#f0fdf4', color: svc.is_active ? '#b91c1c' : '#15803d', border: 'none' }}>
+                                  {svc.is_active ? '🚫 Deactivate' : '✅ Activate'}
+                                </button>
+                              </div>
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1136,17 +1838,13 @@ export function ServiceManagement() {
 
 // ==================== USER MANAGEMENT COMPONENT (Admin only) ====================
 export function UserManagement() {
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState({ text: '', type: '' });
-
-  // Add-user form state
+  const [users, setUsers]         = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [message, setMessage]     = useState({ text: '', type: '' });
   const [showAddForm, setShowAddForm] = useState(false);
-  const [addForm, setAddForm] = useState({ name: '', email: '', phone: '', role: 'receptionist', password: '' });
+  const [addForm, setAddForm]     = useState({ name: '', email: '', phone: '', role: 'receptionist', password: '' });
   const [addLoading, setAddLoading] = useState(false);
-
-  // Reset-password modal state
-  const [resetTarget, setResetTarget] = useState(null); // user object
+  const [resetTarget, setResetTarget] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
 
@@ -1155,14 +1853,11 @@ export function UserManagement() {
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/users`, { headers: getAuthHeader() });
+      const res  = await fetch(`${API_URL}/users`, { headers: getAuthHeader() });
       const data = await res.json();
       setUsers(data.users || []);
-    } catch (e) {
-      showMsg('Failed to load users', 'error');
-    } finally {
-      setLoading(false);
-    }
+    } catch (e) { showMsg('Failed to load users', 'error'); }
+    finally { setLoading(false); }
   };
 
   const showMsg = (text, type = 'success') => {
@@ -1170,16 +1865,11 @@ export function UserManagement() {
     setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   };
 
-  // ---- Add User ----
   const handleAddUser = async (e) => {
     e.preventDefault();
     setAddLoading(true);
     try {
-      const res = await fetch(`${API_URL}/users`, {
-        method: 'POST',
-        headers: getAuthHeader(),
-        body: JSON.stringify(addForm)
-      });
+      const res  = await fetch(`${API_URL}/users`, { method: 'POST', headers: getAuthHeader(), body: JSON.stringify(addForm) });
       const data = await res.json();
       if (res.ok) {
         showMsg(`User "${addForm.name}" created successfully!`);
@@ -1189,14 +1879,10 @@ export function UserManagement() {
       } else {
         showMsg(data.message || 'Failed to create user', 'error');
       }
-    } catch (e) {
-      showMsg('Network error', 'error');
-    } finally {
-      setAddLoading(false);
-    }
+    } catch (e) { showMsg('Network error', 'error'); }
+    finally { setAddLoading(false); }
   };
 
-  // ---- Toggle Active ----
   const handleToggleActive = async (user) => {
     try {
       const res = await fetch(`${API_URL}/users/${user.user_id}`, {
@@ -1211,12 +1897,9 @@ export function UserManagement() {
       } else {
         showMsg(data.message || 'Update failed', 'error');
       }
-    } catch (e) {
-      showMsg('Network error', 'error');
-    }
+    } catch (e) { showMsg('Network error', 'error'); }
   };
 
-  // ---- Reset Password ----
   const handleResetPassword = async (e) => {
     e.preventDefault();
     setResetLoading(true);
@@ -1234,15 +1917,12 @@ export function UserManagement() {
       } else {
         showMsg(data.message || 'Reset failed', 'error');
       }
-    } catch (e) {
-      showMsg('Network error', 'error');
-    } finally {
-      setResetLoading(false);
-    }
+    } catch (e) { showMsg('Network error', 'error'); }
+    finally { setResetLoading(false); }
   };
 
   const roleColors = { admin: '#7c3aed', doctor: '#0891b2', receptionist: '#059669' };
-  const roleLabel = { admin: '🛡️ Admin', doctor: '🩺 Doctor', receptionist: '📋 Receptionist' };
+  const roleLabel  = { admin: '🛡️ Admin', doctor: '🩺 Doctor', receptionist: '📋 Receptionist' };
 
   return (
     <div className="page-container" style={{ maxWidth: '1200px' }}>
@@ -1259,7 +1939,6 @@ export function UserManagement() {
         </div>
       )}
 
-      {/* Add User Form */}
       {showAddForm && (
         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1.5rem', marginBottom: '2rem' }}>
           <h3 style={{ marginTop: 0, marginBottom: '1rem' }}>Add New Staff User</h3>
@@ -1267,33 +1946,15 @@ export function UserManagement() {
             <div className="form-row">
               <div className="form-group">
                 <label>Full Name *</label>
-                <input
-                  type="text"
-                  value={addForm.name}
-                  onChange={e => setAddForm(p => ({ ...p, name: e.target.value }))}
-                  placeholder="e.g. Dr. Anil Kumar"
-                  required
-                />
+                <input type="text" value={addForm.name} onChange={e => setAddForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Dr. Anil Kumar" required />
               </div>
               <div className="form-group">
                 <label>Email *</label>
-                <input
-                  type="email"
-                  value={addForm.email}
-                  onChange={e => setAddForm(p => ({ ...p, email: e.target.value }))}
-                  placeholder="user@clinic.com"
-                  required
-                />
+                <input type="email" value={addForm.email} onChange={e => setAddForm(p => ({ ...p, email: e.target.value }))} placeholder="user@clinic.com" required />
               </div>
               <div className="form-group">
                 <label>Phone *</label>
-                <input
-                  type="tel"
-                  value={addForm.phone}
-                  onChange={e => setAddForm(p => ({ ...p, phone: e.target.value }))}
-                  placeholder="10-digit mobile"
-                  required
-                />
+                <input type="tel" value={addForm.phone} onChange={e => setAddForm(p => ({ ...p, phone: e.target.value }))} placeholder="10-digit mobile" required />
               </div>
             </div>
             <div className="form-row">
@@ -1307,14 +1968,7 @@ export function UserManagement() {
               </div>
               <div className="form-group">
                 <label>Initial Password *</label>
-                <input
-                  type="password"
-                  value={addForm.password}
-                  onChange={e => setAddForm(p => ({ ...p, password: e.target.value }))}
-                  placeholder="Min 6 characters"
-                  minLength={6}
-                  required
-                />
+                <input type="password" value={addForm.password} onChange={e => setAddForm(p => ({ ...p, password: e.target.value }))} placeholder="Min 6 characters" minLength={6} required />
               </div>
             </div>
             <button type="submit" disabled={addLoading} className="btn btn-primary">
@@ -1324,20 +1978,14 @@ export function UserManagement() {
         </div>
       )}
 
-      {/* Users Table */}
-      {loading ? (
-        <p>Loading users...</p>
-      ) : (
+      {loading ? <p>Loading users...</p> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Name</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Email</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Phone</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Role</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Status</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Actions</th>
+                {['Name','Email','Phone','Role','Status','Actions'].map(h => (
+                  <th key={h} style={{ padding: '10px 12px', fontWeight: 600 }}>{h}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -1347,51 +1995,26 @@ export function UserManagement() {
                   <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.9rem' }}>{u.email}</td>
                   <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.9rem' }}>{u.phone}</td>
                   <td style={{ padding: '10px 12px' }}>
-                    <span style={{
-                      background: roleColors[u.role] + '20',
-                      color: roleColors[u.role],
-                      padding: '2px 10px',
-                      borderRadius: '12px',
-                      fontSize: '0.82rem',
-                      fontWeight: 600
-                    }}>
+                    <span style={{ background: roleColors[u.role] + '20', color: roleColors[u.role], padding: '2px 10px', borderRadius: '12px', fontSize: '0.82rem', fontWeight: 600 }}>
                       {roleLabel[u.role] || u.role}
                     </span>
                   </td>
                   <td style={{ padding: '10px 12px' }}>
-                    <span style={{
-                      background: u.is_active ? '#dcfce7' : '#fee2e2',
-                      color: u.is_active ? '#16a34a' : '#dc2626',
-                      padding: '2px 10px',
-                      borderRadius: '12px',
-                      fontSize: '0.82rem',
-                      fontWeight: 600
-                    }}>
+                    <span style={{ background: u.is_active ? '#dcfce7' : '#fee2e2', color: u.is_active ? '#16a34a' : '#dc2626', padding: '2px 10px', borderRadius: '12px', fontSize: '0.82rem', fontWeight: 600 }}>
                       {u.is_active ? '✓ Active' : '✗ Inactive'}
                     </span>
                   </td>
-                  <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}><div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      onClick={() => { setResetTarget(u); setNewPassword(''); }}
-                      className="btn"
-                      style={{ fontSize: '0.82rem', padding: '4px 10px' }}
-                    >
-                      🔑 Reset Password
-                    </button>
-                    <button
-                      onClick={() => handleToggleActive(u)}
-                      className="btn"
-                      style={{
-                        fontSize: '0.82rem',
-                        padding: '4px 10px',
-                        background: u.is_active ? '#fee2e2' : '#dcfce7',
-                        color: u.is_active ? '#dc2626' : '#16a34a',
-                        border: 'none'
-                      }}
-                    >
-                      {u.is_active ? '🚫 Deactivate' : '✅ Activate'}
-                    </button>
-                  </div></td>
+                  <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button onClick={() => { setResetTarget(u); setNewPassword(''); }} className="btn" style={{ fontSize: '0.82rem', padding: '4px 10px' }}>
+                        🔑 Reset Password
+                      </button>
+                      <button onClick={() => handleToggleActive(u)} className="btn"
+                        style={{ fontSize: '0.82rem', padding: '4px 10px', background: u.is_active ? '#fee2e2' : '#dcfce7', color: u.is_active ? '#dc2626' : '#16a34a', border: 'none' }}>
+                        {u.is_active ? '🚫 Deactivate' : '✅ Activate'}
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -1400,29 +2023,15 @@ export function UserManagement() {
         </div>
       )}
 
-      {/* Reset Password Modal */}
       {resetTarget && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-        }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
           <div style={{ background: '#fff', borderRadius: '10px', padding: '2rem', width: '380px', boxShadow: '0 20px 60px rgba(0,0,0,0.2)' }}>
             <h3 style={{ marginTop: 0 }}>🔑 Reset Password</h3>
-            <p style={{ color: '#475569', marginBottom: '1.2rem' }}>
-              Set a new password for <strong>{resetTarget.name}</strong>
-            </p>
+            <p style={{ color: '#475569', marginBottom: '1.2rem' }}>Set a new password for <strong>{resetTarget.name}</strong></p>
             <form onSubmit={handleResetPassword}>
               <div className="form-group">
                 <label>New Password *</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  placeholder="Min 6 characters"
-                  minLength={6}
-                  required
-                  autoFocus
-                />
+                <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Min 6 characters" minLength={6} required autoFocus />
               </div>
               <div style={{ display: 'flex', gap: '10px', marginTop: '1rem' }}>
                 <button type="submit" disabled={resetLoading} className="btn btn-primary" style={{ flex: 1 }}>
@@ -1442,35 +2051,35 @@ export function UserManagement() {
 
 
 // ==================== APPOINTMENTS PAGE ====================
-export function AppointmentsPage({ user }) {
+export function AppointmentsPage({ user, setCurrentPage }) {
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading]           = useState(true);
   const [activeTab, setActiveTab]       = useState('all');
   const [updatingId, setUpdatingId]     = useState(null);
   const [message, setMessage]           = useState('');
 
+  // Filters
+  const [filterDateFrom, setFilterDateFrom] = useState('');
+  const [filterDateTo, setFilterDateTo]     = useState('');
+  const [filterService, setFilterService]   = useState('');
+
   useEffect(() => { fetchAppointments(); }, [activeTab]);
 
   const fetchAppointments = async () => {
     setLoading(true);
     try {
-      const url = activeTab === 'all'
-        ? `${API_URL}/appointments`
-        : `${API_URL}/appointments?status=${activeTab}`;
+      const url = activeTab === 'all' ? `${API_URL}/appointments` : `${API_URL}/appointments?status=${activeTab}`;
       const res  = await fetch(url, { headers: getAuthHeader() });
       const data = await res.json();
       setAppointments(data.appointments || []);
-    } catch (e) {
-      console.error('Failed to load appointments', e);
-    } finally {
-      setLoading(false);
-    }
+    } catch (e) { console.error('Failed to load appointments', e); }
+    finally { setLoading(false); }
   };
 
   const updateStatus = async (id, status) => {
     setUpdatingId(id);
     try {
-      const res = await fetch(`${API_URL}/appointments/${id}`, {
+      const res  = await fetch(`${API_URL}/appointments/${id}`, {
         method: 'PUT',
         headers: getAuthHeader(),
         body: JSON.stringify({ status }),
@@ -1482,9 +2091,7 @@ export function AppointmentsPage({ user }) {
       } else {
         showMsg(data.message || 'Update failed', 'error');
       }
-    } finally {
-      setUpdatingId(null);
-    }
+    } finally { setUpdatingId(null); }
   };
 
   const showMsg = (text, type = 'success') => {
@@ -1496,6 +2103,28 @@ export function AppointmentsPage({ user }) {
     ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '—';
 
+  const clearFilters = () => {
+    setFilterDateFrom('');
+    setFilterDateTo('');
+    setFilterService('');
+  };
+
+  // Client-side filtering
+  const filteredAppointments = appointments.filter(a => {
+    if (filterService && !(a.service || '').toLowerCase().includes(filterService.toLowerCase())) return false;
+    if (filterDateFrom) {
+      const apptDate = new Date(a.created_at);
+      if (apptDate < new Date(filterDateFrom)) return false;
+    }
+    if (filterDateTo) {
+      const apptDate = new Date(a.created_at);
+      const toDate = new Date(filterDateTo);
+      toDate.setHours(23, 59, 59);
+      if (apptDate > toDate) return false;
+    }
+    return true;
+  });
+
   const TABS = [
     { key: 'all',       label: 'All' },
     { key: 'new',       label: '🆕 New' },
@@ -1506,27 +2135,58 @@ export function AppointmentsPage({ user }) {
 
   const STATUS_STYLE = {
     new:       { background: '#eff6ff', color: '#1d4ed8' },
-    contacted: { background: '#fefce8', color: '#b45309' },
+    contacted: { background: '#fef9c3', color: '#92400e' },
     booked:    { background: '#f0fdf4', color: '#15803d' },
     cancelled: { background: '#fef2f2', color: '#b91c1c' },
   };
 
+  const hasFilters = filterDateFrom || filterDateTo || filterService;
+
   return (
-    <div className="page-container" style={{ maxWidth: 1200 }}>
+    <div className="page-container" style={{ maxWidth: 1300 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h2 style={{ margin: 0 }}>📅 Appointments</h2>
-          <p style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>
-            All enquiries from the website contact form and the booking chatbot.
-          </p>
+          <p style={{ color: '#64748b', fontSize: 13, marginTop: 4 }}>All enquiries from the website contact form and the booking chatbot.</p>
         </div>
         <button className="btn" style={{ fontSize: 13 }} onClick={fetchAppointments}>🔄 Refresh</button>
       </div>
 
-      {/* Info box */}
-      <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '10px 16px', marginBottom: 20, fontSize: 13, color: '#166534' }}>
-        <strong>How it works:</strong> Patients booking via the website chatbot or contact form appear here as <b>New</b>.
-        Mark as <b>Contacted</b> once you've called them, then <b>Booked</b> after confirming — then register them as a patient using the <b>Register Patient</b> page.
+      <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '10px 16px', marginBottom: 16, fontSize: 13, color: '#166534' }}>
+        <strong>How it works:</strong> Patients booking via the website or chatbot appear here as <b>New</b>.
+        Mark as <b>Contacted</b> once you've called them, then <b>Booked</b> after confirming — then register them as a patient.
+      </div>
+
+      {/* ── FILTERS ── */}
+      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '14px 16px', marginBottom: 16 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>From Date</label>
+            <input type="date" value={filterDateFrom} onChange={e => setFilterDateFrom(e.target.value)}
+              style={{ padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, color: '#1a1a1a', background: '#fff' }} />
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>To Date</label>
+            <input type="date" value={filterDateTo} onChange={e => setFilterDateTo(e.target.value)}
+              style={{ padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, color: '#1a1a1a', background: '#fff' }} />
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 }}>Service Requested</label>
+            <input type="text" value={filterService} onChange={e => setFilterService(e.target.value)}
+              placeholder="Filter by service…"
+              style={{ padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, minWidth: 200, color: '#1a1a1a', background: '#fff' }} />
+          </div>
+          {hasFilters && (
+            <button onClick={clearFilters} className="btn" style={{ fontSize: 12, padding: '7px 14px', alignSelf: 'flex-end' }}>
+              ✕ Clear Filters
+            </button>
+          )}
+          {hasFilters && (
+            <span style={{ alignSelf: 'flex-end', fontSize: 12, color: '#64748b', paddingBottom: 8 }}>
+              Showing {filteredAppointments.length} of {appointments.length}
+            </span>
+          )}
+        </div>
       </div>
 
       {message && message.text && (
@@ -1536,21 +2196,10 @@ export function AppointmentsPage({ user }) {
       {/* Status filter tabs */}
       <div style={{ display: 'flex', gap: 0, marginBottom: 20, borderBottom: '2px solid #e2e8f0' }}>
         {TABS.map(t => (
-          <button
-            key={t.key}
-            onClick={() => setActiveTab(t.key)}
-            style={{
-              padding: '9px 18px',
-              border: 'none',
-              background: 'transparent',
-              cursor: 'pointer',
-              fontWeight: activeTab === t.key ? 600 : 400,
-              color: activeTab === t.key ? '#1d4ed8' : '#64748b',
-              borderBottom: activeTab === t.key ? '2px solid #1d4ed8' : '2px solid transparent',
-              fontSize: 13,
-              marginBottom: -2,
-            }}
-          >
+          <button key={t.key} onClick={() => setActiveTab(t.key)}
+            style={{ padding: '9px 18px', border: 'none', background: 'transparent', cursor: 'pointer',
+              fontWeight: activeTab === t.key ? 600 : 400, color: activeTab === t.key ? '#1d4ed8' : '#64748b',
+              borderBottom: activeTab === t.key ? '2px solid #1d4ed8' : '2px solid transparent', fontSize: 13, marginBottom: -2 }}>
             {t.label}
           </button>
         ))}
@@ -1558,10 +2207,10 @@ export function AppointmentsPage({ user }) {
 
       {loading ? (
         <p style={{ color: '#64748b' }}>Loading appointments…</p>
-      ) : appointments.length === 0 ? (
+      ) : filteredAppointments.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
           <div style={{ fontSize: 48, marginBottom: 12 }}>📭</div>
-          <p style={{ fontSize: 15 }}>No appointments in this category.</p>
+          <p style={{ fontSize: 15 }}>No appointments{hasFilters ? ' matching filters' : ' in this category'}.</p>
         </div>
       ) : (
         <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
@@ -1574,44 +2223,60 @@ export function AppointmentsPage({ user }) {
               </tr>
             </thead>
             <tbody>
-              {appointments.map((a, i) => (
+              {filteredAppointments.map((a, i) => (
                 <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
                   <td style={{ padding: '9px 12px', color: '#94a3b8', fontSize: 12 }}>{a.id}</td>
                   <td style={{ padding: '9px 12px', fontWeight: 500 }}>{a.name}</td>
                   <td style={{ padding: '9px 12px' }}>
                     <a href={`tel:${a.phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{a.phone}</a>
                   </td>
-                  <td style={{ padding: '9px 12px', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={a.service}>{a.service || '—'}</td>
+                  <td style={{ padding: '9px 12px', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={a.service}>{a.service || '—'}</td>
                   <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', color: '#475569', fontSize: 13 }}>{a.preferred_date || '—'}</td>
                   <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 12, whiteSpace: 'nowrap' }}>{fmtDate(a.created_at)}</td>
                   <td style={{ padding: '9px 12px' }}>
-                    <span style={{ ...STATUS_STYLE[a.status] || {}, padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600 }}>
+                    <span style={{ ...(STATUS_STYLE[a.status] || {}), padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600 }}>
                       {a.status}
                     </span>
                   </td>
                   <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
-                    {(user.role === 'admin' || user.role === 'receptionist') && (
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {a.status === 'new' && (
-                          <button onClick={() => updateStatus(a.id, 'contacted')} disabled={updatingId === a.id}
-                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fefce8', color: '#b45309', border: '1px solid #d97706' }}>
-                            📞 Contacted
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {/* Receptionist / Admin actions */}
+                      {(user.role === 'admin' || user.role === 'receptionist') && (
+                        <>
+                          {a.status === 'new' && (
+                            <button onClick={() => updateStatus(a.id, 'contacted')} disabled={updatingId === a.id}
+                              className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fef9c3', color: '#92400e', border: '1px solid #d97706' }}>
+                              📞 Contacted
+                            </button>
+                          )}
+                          {(a.status === 'new' || a.status === 'contacted') && (
+                            <button onClick={() => updateStatus(a.id, 'booked')} disabled={updatingId === a.id}
+                              className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#f0fdf4', color: '#15803d', border: '1px solid #16a34a' }}>
+                              ✅ Booked
+                            </button>
+                          )}
+                          {a.status !== 'cancelled' && (
+                            <button onClick={() => updateStatus(a.id, 'cancelled')} disabled={updatingId === a.id}
+                              className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5' }}>
+                              ✕
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {/* Doctor actions */}
+                      {(user.role === 'doctor' || user.role === 'admin') && (
+                        <>
+                          <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
+                            className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>
+                            📋 Medical Form
                           </button>
-                        )}
-                        {(a.status === 'new' || a.status === 'contacted') && (
-                          <button onClick={() => updateStatus(a.id, 'booked')} disabled={updatingId === a.id}
-                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#f0fdf4', color: '#15803d', border: '1px solid #16a34a' }}>
-                            ✅ Booked
+                          <button onClick={() => setCurrentPage && setCurrentPage('prescriptions')}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                            💊 Prescription
                           </button>
-                        )}
-                        {a.status !== 'cancelled' && (
-                          <button onClick={() => updateStatus(a.id, 'cancelled')} disabled={updatingId === a.id}
-                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5' }}>
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1621,7 +2286,8 @@ export function AppointmentsPage({ user }) {
       )}
 
       <p style={{ marginTop: 16, color: '#94a3b8', fontSize: 12 }}>
-        Total: {appointments.length} appointment{appointments.length !== 1 ? 's' : ''}
+        Total: {filteredAppointments.length} appointment{filteredAppointments.length !== 1 ? 's' : ''}
+        {hasFilters && ` (filtered from ${appointments.length})`}
       </p>
     </div>
   );
@@ -1630,8 +2296,8 @@ export function AppointmentsPage({ user }) {
 
 // ==================== REPORTS PAGE COMPONENT ====================
 export function ReportsPage() {
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState({ text: '', type: '' });
+  const [loading, setLoading]   = useState(false);
+  const [message, setMessage]   = useState({ text: '', type: '' });
 
   const showMsg = (text, type = 'success') => {
     setMessage({ text, type });
@@ -1641,15 +2307,12 @@ export function ReportsPage() {
   const handleGenerateReport = async (type) => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/reports/export?type=${type}`, {
-        headers: getAuthHeader()
-      });
-
+      const response = await fetch(`${API_URL}/reports/export?type=${type}`, { headers: getAuthHeader() });
       if (response.ok) {
         const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
+        const url  = window.URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href     = url;
         a.download = `${type}_report_${new Date().toISOString().slice(0,10)}.xlsx`;
         document.body.appendChild(a);
         a.click();
@@ -1658,21 +2321,20 @@ export function ReportsPage() {
         showMsg(`${type} report downloaded successfully.`);
       } else {
         const data = await response.json().catch(() => ({}));
-        showMsg(data.message || `Report generation failed (HTTP ${response.status}). This feature may not be available yet.`, 'error');
+        showMsg(data.message || `Report generation failed (HTTP ${response.status}).`, 'error');
       }
     } catch (error) {
-      showMsg('Network error — could not generate report. Please check your connection.', 'error');
-      console.error('Error generating report:', error);
+      showMsg('Network error — could not generate report.', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const REPORTS = [
-    { type: 'patients',       icon: '📋', label: 'Patient Report' },
+    { type: 'patients',        icon: '📋', label: 'Patient Report' },
     { type: 'medical_records', icon: '🏥', label: 'Medical Records' },
-    { type: 'invoices',       icon: '💰', label: 'Financial Report' },
-    { type: 'prescriptions',  icon: '💊', label: 'Prescriptions Report' },
+    { type: 'invoices',        icon: '💰', label: 'Financial Report' },
+    { type: 'prescriptions',   icon: '💊', label: 'Prescriptions Report' },
   ];
 
   return (
@@ -1688,28 +2350,20 @@ export function ReportsPage() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16, marginTop: 24 }}>
         {REPORTS.map(r => (
-          <button
-            key={r.type}
-            onClick={() => handleGenerateReport(r.type)}
-            disabled={loading}
-            style={{
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
+          <button key={r.type} onClick={() => handleGenerateReport(r.type)} disabled={loading}
+            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
               padding: '24px 16px', border: '1px solid #e2e8f0', borderRadius: 10,
               background: loading ? '#f8fafc' : '#fff', cursor: loading ? 'not-allowed' : 'pointer',
-              transition: 'box-shadow 0.15s', fontSize: 13, fontWeight: 500, color: '#1e293b',
-            }}
+              fontSize: 13, fontWeight: 500, color: '#1e293b' }}
             onMouseOver={e => { if (!loading) e.currentTarget.style.boxShadow = '0 2px 12px rgba(0,0,0,0.08)'; }}
-            onMouseOut={e => { e.currentTarget.style.boxShadow = 'none'; }}
-          >
+            onMouseOut={e => { e.currentTarget.style.boxShadow = 'none'; }}>
             <span style={{ fontSize: 32 }}>{r.icon}</span>
             {r.label}
           </button>
         ))}
       </div>
 
-      {loading && (
-        <p style={{ color: '#64748b', marginTop: 20, textAlign: 'center' }}>⏳ Generating report…</p>
-      )}
+      {loading && <p style={{ color: '#64748b', marginTop: 20, textAlign: 'center' }}>⏳ Generating report…</p>}
     </div>
   );
 }

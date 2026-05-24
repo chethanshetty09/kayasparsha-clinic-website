@@ -108,7 +108,7 @@ export default function AdminApp() {
       <Navbar user={user} onLogout={handleLogout} setCurrentPage={goToPage} />
       <div className="app-content">
         {currentPage === 'dashboard'    && <Dashboard user={user} setCurrentPage={goToPage} />}
-        {currentPage === 'appointments' && <AppointmentsPage user={user} />}
+        {currentPage === 'appointments' && <AppointmentsPage user={user} setCurrentPage={goToPage} />}
         {currentPage === 'register-patient' && <PatientRegistration user={user} />}
         {currentPage === 'medical-form' && <MedicalForm user={user} />}
         {currentPage === 'prescriptions' && <PrescriptionView user={user} />}

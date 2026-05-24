@@ -1,271 +1,271 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# KayaSparsha — Free Code Security Scan Pipeline
-#
-# Runs on every push to main/develop and on every pull request.
-# All scanners used here are 100% free (open-source or free-tier SaaS).
-#
-# Scanners:
-#   1. Bandit      — Python SAST (finds hardcoded secrets, SQL injection, etc.)
-#   2. pip-audit   — Python dependency CVE scanner (replaces Safety, no API key)
-#   3. Semgrep     — Multi-language SAST, free community rules for Python + JS
-#   4. npm audit   — Node.js dependency vulnerability scanner (built into npm)
-#   5. ESLint      — JavaScript/React linting with security-focused rules
-#   6. CodeQL      — GitHub's own deep static analysis (free for all repos)
-# ─────────────────────────────────────────────────────────────────────────────
+# # ─────────────────────────────────────────────────────────────────────────────
+# # KayaSparsha — Free Code Security Scan Pipeline
+# #
+# # Runs on every push to main/develop and on every pull request.
+# # All scanners used here are 100% free (open-source or free-tier SaaS).
+# #
+# # Scanners:
+# #   1. Bandit      — Python SAST (finds hardcoded secrets, SQL injection, etc.)
+# #   2. pip-audit   — Python dependency CVE scanner (replaces Safety, no API key)
+# #   3. Semgrep     — Multi-language SAST, free community rules for Python + JS
+# #   4. npm audit   — Node.js dependency vulnerability scanner (built into npm)
+# #   5. ESLint      — JavaScript/React linting with security-focused rules
+# #   6. CodeQL      — GitHub's own deep static analysis (free for all repos)
+# # ─────────────────────────────────────────────────────────────────────────────
 
-name: Security Scan
+# name: Security Scan
 
-# DISABLED — deploying directly via Render's native Git integration.
-# Re-enable by restoring the push/pull_request triggers below.
-on:
-  workflow_dispatch:  # manual trigger only
+# # DISABLED — deploying directly via Render's native Git integration.
+# # Re-enable by restoring the push/pull_request triggers below.
+# on:
+#   workflow_dispatch:  # manual trigger only
 
-jobs:
+# jobs:
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # JOB 1: Python — Bandit SAST + pip-audit dependency CVEs
-  # ──────────────────────────────────────────────────────────────────────────
-  python-security:
-    name: Python Security (Bandit + pip-audit)
-    runs-on: ubuntu-latest
+#   # ──────────────────────────────────────────────────────────────────────────
+#   # JOB 1: Python — Bandit SAST + pip-audit dependency CVEs
+#   # ──────────────────────────────────────────────────────────────────────────
+#   python-security:
+#     name: Python Security (Bandit + pip-audit)
+#     runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+#     steps:
+#       - name: Checkout code
+#         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
+#       - name: Set up Python 3.11
+#         uses: actions/setup-python@v5
+#         with:
+#           python-version: "3.11"
+#           cache: pip
 
-      - name: Install backend dependencies
-        run: |
-          cd backend
-          pip install -r requirements.txt --quiet
+#       - name: Install backend dependencies
+#         run: |
+#           cd backend
+#           pip install -r requirements.txt --quiet
 
-      - name: Install security scanners
-        run: pip install bandit pip-audit --quiet
+#       - name: Install security scanners
+#         run: pip install bandit pip-audit --quiet
 
-      # Bandit: Python SAST
-      # -r  = recursive scan
-      # -ll = only medium+ severity (reduces noise)
-      # -f json = machine-readable output saved as artifact
-      # Skips: B101 (assert statements — common in tests)
-      - name: Run Bandit (Python SAST)
-        run: |
-          bandit -r backend/ \
-            --skip B101 \
-            -ll \
-            --format json \
-            --output bandit-report.json \
-            || true   # don't fail pipeline on findings — report them instead
-          bandit -r backend/ --skip B101 -ll  # human-readable output to log
+#       # Bandit: Python SAST
+#       # -r  = recursive scan
+#       # -ll = only medium+ severity (reduces noise)
+#       # -f json = machine-readable output saved as artifact
+#       # Skips: B101 (assert statements — common in tests)
+#       - name: Run Bandit (Python SAST)
+#         run: |
+#           bandit -r backend/ \
+#             --skip B101 \
+#             -ll \
+#             --format json \
+#             --output bandit-report.json \
+#             || true   # don't fail pipeline on findings — report them instead
+#           bandit -r backend/ --skip B101 -ll  # human-readable output to log
 
-      - name: Upload Bandit report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: bandit-report
-          path: bandit-report.json
-          retention-days: 30
+#       - name: Upload Bandit report
+#         uses: actions/upload-artifact@v4
+#         if: always()
+#         with:
+#           name: bandit-report
+#           path: bandit-report.json
+#           retention-days: 30
 
-      # pip-audit: checks all installed packages against OSV/PyPI advisory DB
-      - name: Run pip-audit (dependency CVEs)
-        run: |
-          cd backend
-          pip-audit \
-            -r requirements.txt \
-            --format json \
-            --output ../pip-audit-report.json \
-            || true
-          pip-audit -r requirements.txt  # human-readable to log
+#       # pip-audit: checks all installed packages against OSV/PyPI advisory DB
+#       - name: Run pip-audit (dependency CVEs)
+#         run: |
+#           cd backend
+#           pip-audit \
+#             -r requirements.txt \
+#             --format json \
+#             --output ../pip-audit-report.json \
+#             || true
+#           pip-audit -r requirements.txt  # human-readable to log
 
-      - name: Upload pip-audit report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pip-audit-report
-          path: pip-audit-report.json
-          retention-days: 30
+#       - name: Upload pip-audit report
+#         uses: actions/upload-artifact@v4
+#         if: always()
+#         with:
+#           name: pip-audit-report
+#           path: pip-audit-report.json
+#           retention-days: 30
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # JOB 2: JavaScript — npm audit + ESLint security rules
-  # ──────────────────────────────────────────────────────────────────────────
-  js-security:
-    name: JS Security (npm audit + ESLint)
-    runs-on: ubuntu-latest
+#   # ──────────────────────────────────────────────────────────────────────────
+#   # JOB 2: JavaScript — npm audit + ESLint security rules
+#   # ──────────────────────────────────────────────────────────────────────────
+#   js-security:
+#     name: JS Security (npm audit + ESLint)
+#     runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+#     steps:
+#       - name: Checkout code
+#         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+#       - name: Set up Node.js 20
+#         uses: actions/setup-node@v4
+#         with:
+#           node-version: "20"
+#           cache: npm
+#           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install frontend dependencies
-        run: |
-          cd frontend
-          npm ci --prefer-offline
+#       - name: Install frontend dependencies
+#         run: |
+#           cd frontend
+#           npm ci --prefer-offline
 
-      # npm audit: checks all packages against GitHub Advisory Database (free)
-      # --audit-level=high — only fail on high/critical CVEs
-      - name: Run npm audit
-        run: |
-          cd frontend
-          npm audit --json > ../npm-audit-report.json || true
-          npm audit --audit-level=high  # human-readable, fails on high/critical
+#       # npm audit: checks all packages against GitHub Advisory Database (free)
+#       # --audit-level=high — only fail on high/critical CVEs
+#       - name: Run npm audit
+#         run: |
+#           cd frontend
+#           npm audit --json > ../npm-audit-report.json || true
+#           npm audit --audit-level=high  # human-readable, fails on high/critical
 
-      - name: Upload npm audit report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: npm-audit-report
-          path: npm-audit-report.json
-          retention-days: 30
+#       - name: Upload npm audit report
+#         uses: actions/upload-artifact@v4
+#         if: always()
+#         with:
+#           name: npm-audit-report
+#           path: npm-audit-report.json
+#           retention-days: 30
 
-      # ESLint with security plugin
-      - name: Install ESLint security plugin
-        run: |
-          cd frontend
-          npm install --save-dev \
-            eslint \
-            eslint-plugin-security \
-            eslint-plugin-no-secrets \
-            --quiet
+#       # ESLint with security plugin
+#       - name: Install ESLint security plugin
+#         run: |
+#           cd frontend
+#           npm install --save-dev \
+#             eslint \
+#             eslint-plugin-security \
+#             eslint-plugin-no-secrets \
+#             --quiet
 
-      - name: Create ESLint security config
-        run: |
-          cat > frontend/.eslintrc.security.json << 'EOF'
-          {
-            "plugins": ["security", "no-secrets"],
-            "rules": {
-              "security/detect-object-injection": "warn",
-              "security/detect-non-literal-regexp": "warn",
-              "security/detect-unsafe-regex": "error",
-              "security/detect-buffer-noassert": "error",
-              "security/detect-child-process": "warn",
-              "security/detect-disable-mustache-escape": "error",
-              "security/detect-eval-with-expression": "error",
-              "security/detect-new-buffer": "error",
-              "security/detect-no-csrf-before-method-override": "error",
-              "security/detect-possible-timing-attacks": "warn",
-              "security/detect-pseudoRandomBytes": "warn",
-              "no-secrets/no-secrets": ["warn", { "tolerance": 4.2 }]
-            },
-            "env": { "browser": true, "es2021": true },
-            "parserOptions": { "ecmaVersion": 2021, "sourceType": "module", "ecmaFeatures": { "jsx": true } }
-          }
-          EOF
+#       - name: Create ESLint security config
+#         run: |
+#           cat > frontend/.eslintrc.security.json << 'EOF'
+#           {
+#             "plugins": ["security", "no-secrets"],
+#             "rules": {
+#               "security/detect-object-injection": "warn",
+#               "security/detect-non-literal-regexp": "warn",
+#               "security/detect-unsafe-regex": "error",
+#               "security/detect-buffer-noassert": "error",
+#               "security/detect-child-process": "warn",
+#               "security/detect-disable-mustache-escape": "error",
+#               "security/detect-eval-with-expression": "error",
+#               "security/detect-new-buffer": "error",
+#               "security/detect-no-csrf-before-method-override": "error",
+#               "security/detect-possible-timing-attacks": "warn",
+#               "security/detect-pseudoRandomBytes": "warn",
+#               "no-secrets/no-secrets": ["warn", { "tolerance": 4.2 }]
+#             },
+#             "env": { "browser": true, "es2021": true },
+#             "parserOptions": { "ecmaVersion": 2021, "sourceType": "module", "ecmaFeatures": { "jsx": true } }
+#           }
+#           EOF
 
-      - name: Run ESLint security scan
-        run: |
-          cd frontend
-          npx eslint src/ \
-            --config .eslintrc.security.json \
-            --format json \
-            --output-file ../eslint-security-report.json \
-            --no-eslintrc \
-            || true
-          npx eslint src/ \
-            --config .eslintrc.security.json \
-            --no-eslintrc \
-            || true  # human-readable to log
+#       - name: Run ESLint security scan
+#         run: |
+#           cd frontend
+#           npx eslint src/ \
+#             --config .eslintrc.security.json \
+#             --format json \
+#             --output-file ../eslint-security-report.json \
+#             --no-eslintrc \
+#             || true
+#           npx eslint src/ \
+#             --config .eslintrc.security.json \
+#             --no-eslintrc \
+#             || true  # human-readable to log
 
-      - name: Upload ESLint security report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: eslint-security-report
-          path: eslint-security-report.json
-          retention-days: 30
+#       - name: Upload ESLint security report
+#         uses: actions/upload-artifact@v4
+#         if: always()
+#         with:
+#           name: eslint-security-report
+#           path: eslint-security-report.json
+#           retention-days: 30
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # JOB 3: Semgrep — Multi-language SAST (Python + JavaScript)
-  # Free for open-source; uses community rules, no login required
-  # ──────────────────────────────────────────────────────────────────────────
-  semgrep:
-    name: Semgrep SAST
-    runs-on: ubuntu-latest
-    # Semgrep is free but has rate limits on the public registry;
-    # skip on forks to avoid token issues
-    if: github.actor != 'dependabot[bot]'
+#   # ──────────────────────────────────────────────────────────────────────────
+#   # JOB 3: Semgrep — Multi-language SAST (Python + JavaScript)
+#   # Free for open-source; uses community rules, no login required
+#   # ──────────────────────────────────────────────────────────────────────────
+#   semgrep:
+#     name: Semgrep SAST
+#     runs-on: ubuntu-latest
+#     # Semgrep is free but has rate limits on the public registry;
+#     # skip on forks to avoid token issues
+#     if: github.actor != 'dependabot[bot]'
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+#     steps:
+#       - name: Checkout code
+#         uses: actions/checkout@v4
 
-      - name: Run Semgrep
-        uses: returntocorp/semgrep-action@v1
-        with:
-          # Free community rule packs — no account needed:
-          #   p/python          General Python best-practices
-          #   p/flask           Flask-specific security rules (SSRF, SQLi, etc.)
-          #   p/javascript      General JS security
-          #   p/react           React-specific XSS / dangerouslySetInnerHTML
-          #   p/secrets         Hardcoded secrets detection
-          #   p/owasp-top-ten   OWASP Top 10 coverage
-          config: >-
-            p/python
-            p/flask
-            p/javascript
-            p/react
-            p/secrets
-            p/owasp-top-ten
-          # Upload results to GitHub Security tab (free for all repos)
-          generateSarif: "1"
+#       - name: Run Semgrep
+#         uses: returntocorp/semgrep-action@v1
+#         with:
+#           # Free community rule packs — no account needed:
+#           #   p/python          General Python best-practices
+#           #   p/flask           Flask-specific security rules (SSRF, SQLi, etc.)
+#           #   p/javascript      General JS security
+#           #   p/react           React-specific XSS / dangerouslySetInnerHTML
+#           #   p/secrets         Hardcoded secrets detection
+#           #   p/owasp-top-ten   OWASP Top 10 coverage
+#           config: >-
+#             p/python
+#             p/flask
+#             p/javascript
+#             p/react
+#             p/secrets
+#             p/owasp-top-ten
+#           # Upload results to GitHub Security tab (free for all repos)
+#           generateSarif: "1"
 
-      - name: Upload Semgrep SARIF to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v3
-        if: always()
-        with:
-          sarif_file: semgrep.sarif
-        continue-on-error: true  # SARIF upload requires repo write permission
+#       - name: Upload Semgrep SARIF to GitHub Security tab
+#         uses: github/codeql-action/upload-sarif@v3
+#         if: always()
+#         with:
+#           sarif_file: semgrep.sarif
+#         continue-on-error: true  # SARIF upload requires repo write permission
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # JOB 4: CodeQL — GitHub's own deep static analysis
-  # 100% free for all GitHub repos (public and private)
-  # ──────────────────────────────────────────────────────────────────────────
-  codeql:
-    name: CodeQL Analysis
-    runs-on: ubuntu-latest
-    # CodeQL requires Code Scanning to be enabled — only available on public repos
-    # or GitHub Team/Enterprise with Code Security. Set continue-on-error so a
-    # private repo on GitHub Free doesn't block the rest of the workflow.
-    continue-on-error: true
-    permissions:
-      actions: read
-      contents: read
-      security-events: write  # needed to upload results to Security tab
+#   # ──────────────────────────────────────────────────────────────────────────
+#   # JOB 4: CodeQL — GitHub's own deep static analysis
+#   # 100% free for all GitHub repos (public and private)
+#   # ──────────────────────────────────────────────────────────────────────────
+#   codeql:
+#     name: CodeQL Analysis
+#     runs-on: ubuntu-latest
+#     # CodeQL requires Code Scanning to be enabled — only available on public repos
+#     # or GitHub Team/Enterprise with Code Security. Set continue-on-error so a
+#     # private repo on GitHub Free doesn't block the rest of the workflow.
+#     continue-on-error: true
+#     permissions:
+#       actions: read
+#       contents: read
+#       security-events: write  # needed to upload results to Security tab
 
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [python, javascript]
+#     strategy:
+#       fail-fast: false
+#       matrix:
+#         language: [python, javascript]
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+#     steps:
+#       - name: Checkout code
+#         uses: actions/checkout@v4
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
-        with:
-          languages: ${{ matrix.language }}
-          # Extra query suites beyond the default set:
-          #   security-extended  = more security queries (still free)
-          #   security-and-quality = security + code quality
-          queries: security-extended
+#       - name: Initialize CodeQL
+#         uses: github/codeql-action/init@v3
+#         with:
+#           languages: ${{ matrix.language }}
+#           # Extra query suites beyond the default set:
+#           #   security-extended  = more security queries (still free)
+#           #   security-and-quality = security + code quality
+#           queries: security-extended
 
-      # For Python: CodeQL auto-discovers the Flask app
-      # For JavaScript: CodeQL auto-discovers React components
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v3
+#       # For Python: CodeQL auto-discovers the Flask app
+#       # For JavaScript: CodeQL auto-discovers React components
+#       - name: Autobuild
+#         uses: github/codeql-action/autobuild@v3
 
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
-        with:
-          category: "/language:${{ matrix.language }}"
+#       - name: Perform CodeQL Analysis
+#         uses: github/codeql-action/analyze@v3
+#         with:
+#           category: "/language:${{ matrix.language }}"

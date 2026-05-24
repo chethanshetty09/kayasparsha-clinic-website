@@ -86,6 +86,7 @@ class User(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.String(36), unique=True, default=lambda: str(uuid.uuid4()))
+    username = db.Column(db.String(50), unique=True, nullable=True)   # optional short login handle
     email = db.Column(db.String(120), unique=True, nullable=False)
     phone = db.Column(db.String(20), nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
@@ -105,6 +106,7 @@ class User(db.Model):
         return {
             'id': self.id,
             'user_id': self.user_id,
+            'username': self.username or '',
             'email': self.email,
             'name': self.name,
             'phone': self.phone,
@@ -462,13 +464,17 @@ def register():
 
 @app.route('/api/auth/login', methods=['POST'])
 def login():
-    """Login user"""
+    """Login user — accepts username OR email in the 'email' field."""
     data = request.get_json()
 
     if not all(key in data for key in ['email', 'password']):
-        return jsonify({'message': 'Missing email or password'}), 400
+        return jsonify({'message': 'Missing email/username or password'}), 400
 
-    user = User.query.filter_by(email=data['email']).first()
+    identifier = data['email'].strip()
+    # Try username first, then fall back to email
+    user = User.query.filter_by(username=identifier).first()
+    if not user:
+        user = User.query.filter_by(email=identifier).first()
 
     if not user or not user.check_password(data['password']):
         return jsonify({'message': 'Invalid credentials'}), 401
@@ -522,7 +528,12 @@ def create_user():
     if User.query.filter_by(email=data['email']).first():
         return jsonify({'message': 'A user with that email already exists'}), 400
 
+    username = data.get('username', '').strip() or None
+    if username and User.query.filter_by(username=username).first():
+        return jsonify({'message': 'That username is already taken'}), 400
+
     user = User(
+        username=username,
         email=data['email'],
         name=data['name'],
         phone=data['phone'],
@@ -686,6 +697,32 @@ def update_patient(patient_id):
         'message': 'Patient updated successfully',
         'patient': patient.to_dict()
     }), 200
+
+
+@app.route('/api/patients/<patient_id>', methods=['DELETE'])
+@token_required
+@role_required(['admin'])
+def delete_patient(patient_id):
+    """Delete a patient and all their records (admin only)."""
+    patient = Patient.query.filter_by(patient_id=patient_id).first()
+    if not patient:
+        return jsonify({'message': 'Patient not found'}), 404
+
+    # Cascade-delete child records so FK constraints don't block deletion
+    MedicalRecord.query.filter_by(patient_id=patient.id).delete()
+    Prescription.query.filter_by(patient_id=patient.id).delete()
+    for inv in Invoice.query.filter_by(patient_id=patient.id).all():
+        InvoiceItem.query.filter_by(invoice_id=inv.id).delete()
+    Invoice.query.filter_by(patient_id=patient.id).delete()
+
+    db.session.delete(patient)
+    try:
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'message': f'Delete failed: {str(e)}'}), 500
+
+    return jsonify({'message': f'Patient {patient_id} deleted successfully'}), 200
 
 
 # Medical Records Routes
@@ -1399,7 +1436,7 @@ def export_report():
             writer.writerow(['Record ID', 'Patient ID', 'Patient Name', 'Doctor',
                              'Chief Complaint', 'Diagnosis', 'Date'])
             for r in MedicalRecord.query.order_by(MedicalRecord.created_at.desc()).all():
-                patient = Patient.query.get(r.patient_db_id)
+                patient = Patient.query.get(r.patient_id)
                 doctor  = User.query.get(r.doctor_id)
                 writer.writerow([
                     r.id,
@@ -1415,7 +1452,7 @@ def export_report():
                              'Discount (₹)', 'Tax (₹)', 'Grand Total (₹)',
                              'Payment Status', 'Payment Method', 'Date'])
             for inv in Invoice.query.order_by(Invoice.created_at.desc()).all():
-                patient = Patient.query.get(inv.patient_db_id)
+                patient = Patient.query.get(inv.patient_id)
                 writer.writerow([
                     inv.invoice_id,
                     patient.patient_id if patient else '',
@@ -1433,7 +1470,7 @@ def export_report():
             writer.writerow(['Prescription ID', 'Patient ID', 'Patient Name',
                              'Doctor', 'Medications', 'Duration (Days)', 'Date'])
             for rx in Prescription.query.order_by(Prescription.created_at.desc()).all():
-                patient = Patient.query.get(rx.patient_db_id)
+                patient = Patient.query.get(rx.patient_id)
                 doctor  = User.query.get(rx.doctor_id)
                 writer.writerow([
                     rx.prescription_id,
@@ -1524,6 +1561,17 @@ def init_db():
     """Initialize database with tables and sample data"""
     with app.app_context():
         db.create_all()
+
+        # Add username column if it doesn't exist yet (safe on both SQLite and Postgres)
+        try:
+            with db.engine.connect() as conn:
+                if db_url.startswith('sqlite'):
+                    conn.execute(db.text('ALTER TABLE users ADD COLUMN username VARCHAR(50) UNIQUE'))
+                else:
+                    conn.execute(db.text('ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(50) UNIQUE'))
+                conn.commit()
+        except Exception:
+            pass  # Column already exists — ignore
 
         # Create default admin user if doesn't exist
         admin = User.query.filter_by(email='admin@kayasprasha.com').first()

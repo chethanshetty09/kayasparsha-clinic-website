@@ -378,19 +378,19 @@ export function Login({ onLogin }) {
     <div className="login-container">
       <div className="login-card">
         <h1>🌿 Kayasprasha Clinic</h1>
-        <h2>AI SaaS Management System</h2>
+        <h2>Staff Login</h2>
         <form onSubmit={handleLogin}>
           <div className="form-group">
-            <label>Email:</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="your@email.com" />
+            <label>Username or Email</label>
+            <input type="text" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="username or email@clinic.com" autoComplete="username" />
           </div>
           <div className="form-group">
-            <label>Password:</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Enter password" />
+            <label>Password</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="Enter password" autoComplete="current-password" />
           </div>
           {error && <div className="error-message">{error}</div>}
-          <button type="submit" disabled={loading} className="btn btn-primary">
-            {loading ? 'Logging in...' : 'Login'}
+          <button type="submit" disabled={loading} className="btn btn-primary btn-large" style={{ width: '100%', marginTop: 8 }}>
+            {loading ? 'Logging in…' : 'Login'}
           </button>
         </form>
       </div>
@@ -612,6 +612,13 @@ export function PatientRegistration({ user }) {
   const [patients, setPatients] = useState([]);
   const [listLoading, setListLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // Admin edit / delete state
+  const [editPatient, setEditPatient]   = useState(null);   // patient object being edited
+  const [editForm, setEditForm]         = useState({});
+  const [editLoading, setEditLoading]   = useState(false);
+  const [editMsg, setEditMsg]           = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);   // patient_id to confirm delete
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   useEffect(() => { fetchPatients(); }, []);
 
@@ -654,6 +661,37 @@ export function PatientRegistration({ user }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const openEdit = (p) => {
+    setEditPatient(p);
+    setEditForm({ name: p.name, sex: p.sex || '', age: p.age || '', phone: p.phone || '',
+      email: p.email || '', address: p.address || '', city: p.city || '',
+      state: p.state || '', pincode: p.pincode || '', blood_group: p.blood_group || '', allergies: p.allergies || '' });
+    setEditMsg('');
+  };
+
+  const handleEditSave = async (e) => {
+    e.preventDefault();
+    setEditLoading(true);
+    try {
+      const res  = await fetch(`${API_URL}/patients/${editPatient.patient_id}`, { method: 'PUT', headers: getAuthHeader(), body: JSON.stringify(editForm) });
+      const data = await res.json();
+      if (res.ok) { setEditPatient(null); fetchPatients(); }
+      else { setEditMsg(data.message || 'Update failed'); }
+    } catch { setEditMsg('Network error'); }
+    finally { setEditLoading(false); }
+  };
+
+  const handleDelete = async () => {
+    setDeleteLoading(true);
+    try {
+      const res  = await fetch(`${API_URL}/patients/${deleteTarget}`, { method: 'DELETE', headers: getAuthHeader() });
+      const data = await res.json();
+      if (res.ok) { setDeleteTarget(null); fetchPatients(); }
+      else { alert(data.message || 'Delete failed'); }
+    } catch { alert('Network error'); }
+    finally { setDeleteLoading(false); }
   };
 
   const filtered = patients.filter(p =>
@@ -765,7 +803,7 @@ export function PatientRegistration({ user }) {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#f1f5f9' }}>
-                  {['Patient ID','Name','Age / Sex','Phone','Email','Blood Grp','Registered'].map(h => (
+                  {['Patient ID','Name','Age / Sex','Phone','Email','Blood Grp','Registered', ...(user.role === 'admin' ? ['Actions'] : [])].map(h => (
                     <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', whiteSpace: 'nowrap', fontSize: 13 }}>{h}</th>
                   ))}
                 </tr>
@@ -780,6 +818,14 @@ export function PatientRegistration({ user }) {
                     <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{p.email || '—'}</td>
                     <td style={{ padding: '9px 12px', color: '#475569', fontSize: 13 }}>{p.blood_group || '—'}</td>
                     <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 12 }}>{fmtDate(p.created_at)}</td>
+                    {user.role === 'admin' && (
+                      <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button onClick={() => openEdit(p)} className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>✏️ Edit</button>
+                          <button onClick={() => setDeleteTarget(p.patient_id)} className="btn" style={{ fontSize: 12, padding: '4px 10px', background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }}>🗑️ Delete</button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -787,6 +833,69 @@ export function PatientRegistration({ user }) {
           </div>
         )}
       </div>
+
+      {/* ── Edit Patient Modal ── */}
+      {editPatient && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 10, padding: '2rem', width: '100%', maxWidth: 600, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.25)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem' }}>
+              <h3 style={{ margin: 0 }}>✏️ Edit Patient — {editPatient.patient_id}</h3>
+              <button onClick={() => setEditPatient(null)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#64748b' }}>✕</button>
+            </div>
+            {editMsg && <div className="error-message" style={{ marginBottom: 12 }}>{editMsg}</div>}
+            <form onSubmit={handleEditSave}>
+              <div className="form-row">
+                <div className="form-group"><label>Full Name *</label><input type="text" value={editForm.name} onChange={e => setEditForm(p => ({ ...p, name: e.target.value }))} required /></div>
+                <div className="form-group"><label>Sex</label>
+                  <select value={editForm.sex} onChange={e => setEditForm(p => ({ ...p, sex: e.target.value }))}>
+                    <option value="">Select</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>
+                  </select>
+                </div>
+                <div className="form-group"><label>Age</label><input type="number" value={editForm.age} onChange={e => setEditForm(p => ({ ...p, age: e.target.value }))} min="0" max="120" /></div>
+              </div>
+              <div className="form-row">
+                <div className="form-group"><label>Phone *</label><input type="tel" value={editForm.phone} onChange={e => setEditForm(p => ({ ...p, phone: e.target.value }))} required /></div>
+                <div className="form-group"><label>Email</label><input type="email" value={editForm.email} onChange={e => setEditForm(p => ({ ...p, email: e.target.value }))} /></div>
+                <div className="form-group"><label>Blood Group</label>
+                  <select value={editForm.blood_group} onChange={e => setEditForm(p => ({ ...p, blood_group: e.target.value }))}>
+                    <option value="">Select</option>{['O+','O-','A+','A-','B+','B-','AB+','AB-'].map(b => <option key={b}>{b}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="form-group"><label>Address</label><input type="text" value={editForm.address} onChange={e => setEditForm(p => ({ ...p, address: e.target.value }))} /></div>
+                <div className="form-group"><label>City</label><input type="text" value={editForm.city} onChange={e => setEditForm(p => ({ ...p, city: e.target.value }))} /></div>
+                <div className="form-group"><label>Pincode</label><input type="text" value={editForm.pincode} onChange={e => setEditForm(p => ({ ...p, pincode: e.target.value }))} /></div>
+              </div>
+              <div className="form-group"><label>Known Allergies</label><textarea value={editForm.allergies} onChange={e => setEditForm(p => ({ ...p, allergies: e.target.value }))} rows="2" /></div>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+                <button type="submit" disabled={editLoading} className="btn btn-primary" style={{ flex: 1 }}>{editLoading ? 'Saving…' : '💾 Save Changes'}</button>
+                <button type="button" onClick={() => setEditPatient(null)} className="btn" style={{ flex: 1 }}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Delete Confirmation Modal ── */}
+      {deleteTarget && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div style={{ background: '#fff', borderRadius: 10, padding: '2rem', width: 360, boxShadow: '0 20px 60px rgba(0,0,0,0.25)', textAlign: 'center' }}>
+            <div style={{ fontSize: 40, marginBottom: 12 }}>⚠️</div>
+            <h3 style={{ marginBottom: 8 }}>Delete Patient?</h3>
+            <p style={{ color: '#475569', marginBottom: 20, fontSize: 14 }}>
+              This will permanently delete <strong>{deleteTarget}</strong> and all their medical records, prescriptions, and invoices. This cannot be undone.
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button onClick={() => setDeleteTarget(null)} className="btn" style={{ flex: 1 }}>Cancel</button>
+              <button onClick={handleDelete} disabled={deleteLoading} className="btn"
+                style={{ flex: 1, background: '#dc2626', color: '#fff', border: 'none' }}>
+                {deleteLoading ? 'Deleting…' : '🗑️ Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1842,7 +1951,7 @@ export function UserManagement() {
   const [loading, setLoading]     = useState(true);
   const [message, setMessage]     = useState({ text: '', type: '' });
   const [showAddForm, setShowAddForm] = useState(false);
-  const [addForm, setAddForm]     = useState({ name: '', email: '', phone: '', role: 'receptionist', password: '' });
+  const [addForm, setAddForm]     = useState({ name: '', username: '', email: '', phone: '', role: 'receptionist', password: '' });
   const [addLoading, setAddLoading] = useState(false);
   const [resetTarget, setResetTarget] = useState(null);
   const [newPassword, setNewPassword] = useState('');
@@ -1873,7 +1982,7 @@ export function UserManagement() {
       const data = await res.json();
       if (res.ok) {
         showMsg(`User "${addForm.name}" created successfully!`);
-        setAddForm({ name: '', email: '', phone: '', role: 'receptionist', password: '' });
+        setAddForm({ name: '', username: '', email: '', phone: '', role: 'receptionist', password: '' });
         setShowAddForm(false);
         fetchUsers();
       } else {
@@ -1949,15 +2058,19 @@ export function UserManagement() {
                 <input type="text" value={addForm.name} onChange={e => setAddForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Dr. Anil Kumar" required />
               </div>
               <div className="form-group">
+                <label>Username <span style={{ color: '#64748b', fontWeight: 400 }}>(for login)</span> *</label>
+                <input type="text" value={addForm.username} onChange={e => setAddForm(p => ({ ...p, username: e.target.value.toLowerCase().replace(/\s+/g,'') }))} placeholder="e.g. drsuresh" required autoComplete="off" />
+              </div>
+              <div className="form-group">
                 <label>Email *</label>
                 <input type="email" value={addForm.email} onChange={e => setAddForm(p => ({ ...p, email: e.target.value }))} placeholder="user@clinic.com" required />
               </div>
+            </div>
+            <div className="form-row">
               <div className="form-group">
                 <label>Phone *</label>
                 <input type="tel" value={addForm.phone} onChange={e => setAddForm(p => ({ ...p, phone: e.target.value }))} placeholder="10-digit mobile" required />
               </div>
-            </div>
-            <div className="form-row">
               <div className="form-group">
                 <label>Role *</label>
                 <select value={addForm.role} onChange={e => setAddForm(p => ({ ...p, role: e.target.value }))}>
@@ -1983,7 +2096,7 @@ export function UserManagement() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: '#f1f5f9', textAlign: 'left' }}>
-                {['Name','Email','Phone','Role','Status','Actions'].map(h => (
+                {['Name','Username','Email','Phone','Role','Status','Actions'].map(h => (
                   <th key={h} style={{ padding: '10px 12px', fontWeight: 600 }}>{h}</th>
                 ))}
               </tr>
@@ -1992,6 +2105,11 @@ export function UserManagement() {
               {users.map(u => (
                 <tr key={u.user_id} style={{ borderBottom: '1px solid #e2e8f0', opacity: u.is_active ? 1 : 0.55 }}>
                   <td style={{ padding: '10px 12px', fontWeight: 500 }}>{u.name}</td>
+                  <td style={{ padding: '10px 12px' }}>
+                    {u.username
+                      ? <code style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: 4, fontSize: 13, fontWeight: 600, color: '#0369a1' }}>{u.username}</code>
+                      : <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>}
+                  </td>
                   <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.9rem' }}>{u.email}</td>
                   <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.9rem' }}>{u.phone}</td>
                   <td style={{ padding: '10px 12px' }}>

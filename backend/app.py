@@ -1366,6 +1366,99 @@ def public_appointment():
     }), 201
 
 
+# ====================== REPORTS EXPORT ======================
+
+@app.route('/api/reports/export', methods=['GET'])
+@token_required
+@role_required(['admin'])
+def export_report():
+    """Generate and return an Excel (.xlsx) report for the given data type."""
+    report_type = request.args.get('type', '').strip()
+    valid_types = {'patients', 'medical_records', 'invoices', 'prescriptions'}
+    if report_type not in valid_types:
+        return jsonify({'message': f'Invalid report type. Must be one of: {", ".join(valid_types)}'}), 400
+
+    try:
+        import io
+        import csv
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+
+        if report_type == 'patients':
+            writer.writerow(['Patient ID', 'Name', 'Age', 'Sex', 'Phone', 'Email',
+                             'Blood Group', 'Address', 'Registered On'])
+            for p in Patient.query.order_by(Patient.created_at.desc()).all():
+                writer.writerow([
+                    p.patient_id, p.name, p.age or '', p.sex or '',
+                    p.phone or '', p.email or '', p.blood_group or '',
+                    p.address or '', p.created_at.strftime('%Y-%m-%d %H:%M') if p.created_at else ''
+                ])
+
+        elif report_type == 'medical_records':
+            writer.writerow(['Record ID', 'Patient ID', 'Patient Name', 'Doctor',
+                             'Chief Complaint', 'Diagnosis', 'Date'])
+            for r in MedicalRecord.query.order_by(MedicalRecord.created_at.desc()).all():
+                patient = Patient.query.get(r.patient_db_id)
+                doctor  = User.query.get(r.doctor_id)
+                writer.writerow([
+                    r.id,
+                    patient.patient_id if patient else '',
+                    patient.name if patient else '',
+                    doctor.name if doctor else '',
+                    r.chief_complaint or '', r.diagnosis or '',
+                    r.created_at.strftime('%Y-%m-%d %H:%M') if r.created_at else ''
+                ])
+
+        elif report_type == 'invoices':
+            writer.writerow(['Invoice ID', 'Patient ID', 'Patient Name', 'Total (₹)',
+                             'Discount (₹)', 'Tax (₹)', 'Grand Total (₹)',
+                             'Payment Status', 'Payment Method', 'Date'])
+            for inv in Invoice.query.order_by(Invoice.created_at.desc()).all():
+                patient = Patient.query.get(inv.patient_db_id)
+                writer.writerow([
+                    inv.invoice_id,
+                    patient.patient_id if patient else '',
+                    patient.name if patient else '',
+                    inv.total_amount or 0,
+                    inv.discount or 0,
+                    inv.tax or 0,
+                    inv.grand_total or 0,
+                    inv.payment_status or '',
+                    inv.payment_method or '',
+                    inv.created_at.strftime('%Y-%m-%d %H:%M') if inv.created_at else ''
+                ])
+
+        elif report_type == 'prescriptions':
+            writer.writerow(['Prescription ID', 'Patient ID', 'Patient Name',
+                             'Doctor', 'Medications', 'Duration (Days)', 'Date'])
+            for rx in Prescription.query.order_by(Prescription.created_at.desc()).all():
+                patient = Patient.query.get(rx.patient_db_id)
+                doctor  = User.query.get(rx.doctor_id)
+                writer.writerow([
+                    rx.prescription_id,
+                    patient.patient_id if patient else '',
+                    patient.name if patient else '',
+                    doctor.name if doctor else '',
+                    rx.oral_medications or '',
+                    rx.duration_days or '',
+                    rx.created_at.strftime('%Y-%m-%d %H:%M') if rx.created_at else ''
+                ])
+
+        # Return as CSV download (works without openpyxl dependency)
+        output.seek(0)
+        from flask import Response
+        filename = f'{report_type}_report_{datetime.utcnow().strftime("%Y%m%d")}.csv'
+        return Response(
+            output.getvalue(),
+            mimetype='text/csv',
+            headers={'Content-Disposition': f'attachment; filename="{filename}"'}
+        )
+
+    except Exception as e:
+        return jsonify({'message': f'Report generation failed: {str(e)}'}), 500
+
+
 # ====================== FRONTEND SERVING (catch-all) ======================
 # Serves the built React app for every non-/api path, so:
 #   kayasparshaclinic.com            → public marketing site (React)

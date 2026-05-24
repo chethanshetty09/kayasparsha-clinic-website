@@ -27,16 +27,26 @@ body {
 
 /* ==================== GENERAL STYLES ==================== */
 
+/* Hard-reset colours for the admin app wrapper.
+   This overrides any colour/background leaked from public.css,
+   which sets body { color: ivory; background: dark } for the public site. */
 .app {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background-color: #f5f5f5;
+  color: #1e293b;
 }
+
+/* Ensure all text-bearing elements inside admin are dark */
+.app h1, .app h2, .app h3, .app h4, .app h5, .app h6 { color: #1e293b; }
+.app p, .app span, .app td, .app th, .app label { color: inherit; }
 
 .app-content {
   flex: 1;
   padding: 24px 20px;
   background-color: var(--light-bg);
+  color: #1e293b;
   overflow-y: auto;
   min-height: 0;
 }

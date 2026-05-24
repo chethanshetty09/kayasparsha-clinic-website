@@ -35,17 +35,20 @@
 
 /* ═══ RESET ═══ */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; font-size: 16px; background: var(--bg); }
-body {
+html { scroll-behavior: smooth; font-size: 16px; }
+
+/* Scoped to .public-site so admin styles are not affected */
+.public-site {
   background: var(--bg);
   color: var(--ivory);
   font-family: var(--f-sans);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  min-height: 100vh;
 }
-a { color: inherit; text-decoration: none; }
-img { display: block; max-width: 100%; }
-button { border: none; background: none; font-family: inherit; cursor: pointer; }
+.public-site a { color: inherit; text-decoration: none; }
+.public-site img { display: block; max-width: 100%; }
+.public-site button { border: none; background: none; font-family: inherit; cursor: pointer; }
 
 /* Grain overlay */
 .public-site::after {
@@ -54,9 +57,10 @@ button { border: none; background: none; font-family: inherit; cursor: pointer; 
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   opacity: .04; pointer-events: none; z-index: 9999; mix-blend-mode: overlay;
 }
-::-webkit-scrollbar { width: 3px; }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: var(--gold); border-radius: 2px; }
+/* Scoped to public site so admin scrollbar stays default */
+.public-site ::-webkit-scrollbar { width: 3px; }
+.public-site ::-webkit-scrollbar-track { background: var(--bg); }
+.public-site ::-webkit-scrollbar-thumb { background: var(--gold); border-radius: 2px; }
 
 /* ═══ CUSTOM CURSOR ═══ */
 #cursor-ring {

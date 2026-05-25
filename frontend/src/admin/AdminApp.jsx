@@ -18,6 +18,8 @@ import {
   ServiceManagement,
   ReportsPage,
   UserManagement,
+  PatientHistory,
+  SlotScheduler,
   Navbar
 } from './components';
 
@@ -43,6 +45,8 @@ export default function AdminApp() {
       services: 'services',
       reports: 'reports',
       users: 'users',
+      history: 'patient-history',
+      slots: 'slots',
       login: 'login'
     };
     setCurrentPage(pageMap[sub] || 'dashboard');
@@ -90,7 +94,9 @@ export default function AdminApp() {
       invoices: '/admin/invoices',
       services: '/admin/services',
       reports: '/admin/reports',
-      users: '/admin/users'
+      users: '/admin/users',
+      'patient-history': '/admin/history',
+      slots: '/admin/slots',
     };
     navigate(urlMap[page] || '/admin/dashboard');
   };
@@ -116,6 +122,8 @@ export default function AdminApp() {
         {currentPage === 'services' && user.role === 'admin' && <ServiceManagement user={user} />}
         {currentPage === 'reports' && user.role === 'admin' && <ReportsPage user={user} />}
         {currentPage === 'users' && user.role === 'admin' && <UserManagement user={user} />}
+        {currentPage === 'patient-history' && (user.role === 'doctor' || user.role === 'admin') && <PatientHistory user={user} />}
+        {currentPage === 'slots' && <SlotScheduler user={user} />}
       </div>
     </div>
   );

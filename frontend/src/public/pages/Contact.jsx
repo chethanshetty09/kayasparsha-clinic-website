@@ -1,20 +1,20 @@
 import React, { useState } from 'react';
 
 const SERVICE_OPTIONS = [
-  'First Consultation (₹300–500)',
-  'Follow-up Consultation (₹150–200)',
-  'Teleconsultation (₹200–300)',
-  'Abhyanga Massage (₹800–1,200)',
-  'Shirodhara (₹1,000–1,500)',
+  'First Consultation',
+  'Follow-up Consultation',
+  'Teleconsultation',
+  'Abhyanga Massage',
+  'Shirodhara',
   'Kati / Greeva / Janu Basti',
-  'Udvartana (₹800–1,200)',
-  'Nasyam (₹500–800)',
-  'Pizhichil (₹1,500–2,500)',
-  'Njavarakizhi (₹1,200–1,800)',
-  'Steam Bath (₹300–500)',
-  'Detox Lite Package (₹5,000–7,000)',
-  'Panchakarma Basic (₹8,000–15,000)',
-  'Panchakarma Full (₹18,000–28,000)',
+  'Udvartana',
+  'Nasyam',
+  'Pizhichil',
+  'Njavarakizhi',
+  'Steam Bath / Swedana',
+  'Detox Lite Package',
+  'Panchakarma Basic',
+  'Panchakarma Full',
   'Back & Spine Care Package',
   'Stress Relief Package',
   'Post-Delivery Care Package',
@@ -112,7 +112,7 @@ export default function Contact() {
                   <div className="appt-feature-icon">💻</div>
                   <div className="appt-feature-text">
                     <h4>Online Consultation</h4>
-                    <p>Can't visit in person? Book a teleconsultation at ₹200–300.</p>
+                    <p>Can't visit in person? Book a teleconsultation from the comfort of your home.</p>
                   </div>
                 </div>
               </div>
@@ -144,7 +144,8 @@ export default function Contact() {
                 </div>
                 <div className="form-group">
                   <label>Preferred Date</label>
-                  <input type="date" name="date" value={form.date} onChange={onChange} />
+                  <input type="date" name="date" value={form.date} onChange={onChange}
+                    min={new Date().toISOString().split('T')[0]} />
                 </div>
               </div>
               <div className="form-group">

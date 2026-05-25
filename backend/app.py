@@ -1225,6 +1225,156 @@ class PublicAppointment(db.Model):
         }
 
 
+class ServiceSlot(db.Model):
+    """A bookable time slot on a given date."""
+    __tablename__ = 'service_slots'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    date        = db.Column(db.String(10), nullable=False)          # 'YYYY-MM-DD'
+    time_start  = db.Column(db.String(5),  nullable=False)          # 'HH:MM'
+    service_id  = db.Column(db.Integer, db.ForeignKey('services.id'), nullable=True)
+    patient_id  = db.Column(db.Integer, db.ForeignKey('patients.id'), nullable=True)
+    created_by  = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    booked_by   = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    notes       = db.Column(db.String(500))
+    status      = db.Column(db.String(20), default='available')  # available / booked / blocked
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow)
+
+    service = db.relationship('Service',  foreign_keys=[service_id],  backref='slots')
+    patient = db.relationship('Patient',  foreign_keys=[patient_id],  backref='slots')
+
+    def to_dict(self):
+        return {
+            'id':           self.id,
+            'date':         self.date,
+            'time_start':   self.time_start,
+            'service_id':   self.service_id,
+            'service_name': self.service.service_name if self.service else None,
+            'patient_id':   self.patient_id,
+            'patient_name': self.patient.name if self.patient else None,
+            'patient_pid':  self.patient.patient_id if self.patient else None,
+            'notes':        self.notes,
+            'status':       self.status,
+            'created_at':   self.created_at.isoformat(),
+        }
+
+
+# ====================== SLOT SCHEDULING ROUTES ======================
+
+@app.route('/api/slots', methods=['GET'])
+@token_required
+def list_slots():
+    """Return slots for a given date (all roles)."""
+    date = request.args.get('date', datetime.utcnow().strftime('%Y-%m-%d'))
+    slots = ServiceSlot.query.filter_by(date=date).order_by(ServiceSlot.time_start).all()
+    return jsonify({'slots': [s.to_dict() for s in slots]}), 200
+
+
+@app.route('/api/slots', methods=['POST'])
+@token_required
+@role_required(['admin', 'doctor'])
+def create_slot():
+    """Create a new available slot (admin or doctor only)."""
+    data = request.get_json() or {}
+    date       = data.get('date')
+    time_start = data.get('time_start')
+    if not date or not time_start:
+        return jsonify({'message': 'date and time_start are required'}), 400
+
+    # Prevent exact duplicate slot
+    existing = ServiceSlot.query.filter_by(date=date, time_start=time_start).first()
+    if existing:
+        return jsonify({'message': f'A slot already exists at {time_start} on {date}'}), 409
+
+    slot = ServiceSlot(
+        date=date,
+        time_start=time_start,
+        service_id=data.get('service_id'),
+        notes=data.get('notes', ''),
+        status='available',
+        created_by=request.user_db_id,
+    )
+    db.session.add(slot)
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({'message': f'Database error: {str(exc)}'}), 500
+
+    return jsonify({'message': 'Slot created', 'slot': slot.to_dict()}), 201
+
+
+@app.route('/api/slots/<int:slot_id>', methods=['PUT'])
+@token_required
+def update_slot(slot_id):
+    """Book, release, or modify a slot.
+    - Any authenticated user can book an available slot.
+    - Admin / receptionist can release or reassign booked slots.
+    - Admin / doctor can block / unblock slots.
+    """
+    slot = ServiceSlot.query.get(slot_id)
+    if not slot:
+        return jsonify({'message': 'Slot not found'}), 404
+
+    data   = request.get_json() or {}
+    role   = request.user_role
+    status = data.get('status', slot.status)
+
+    # Booking: any role
+    if status == 'booked':
+        patient_id = data.get('patient_id')
+        if not patient_id:
+            return jsonify({'message': 'patient_id required to book a slot'}), 400
+        if slot.status == 'booked':
+            return jsonify({'message': 'This slot is already booked'}), 409
+        slot.patient_id = patient_id
+        slot.booked_by  = request.user_db_id
+        slot.status     = 'booked'
+        if data.get('notes') is not None:
+            slot.notes = data['notes']
+
+    # Release: admin or receptionist
+    elif status == 'available':
+        if role not in ('admin', 'receptionist', 'doctor'):
+            return jsonify({'message': 'Insufficient permissions to release a slot'}), 403
+        slot.patient_id = None
+        slot.booked_by  = None
+        slot.status     = 'available'
+        slot.notes      = data.get('notes', slot.notes or '')
+
+    # Block: admin or doctor
+    elif status == 'blocked':
+        if role not in ('admin', 'doctor'):
+            return jsonify({'message': 'Only admin or doctor can block a slot'}), 403
+        slot.status = 'blocked'
+        if data.get('notes') is not None:
+            slot.notes = data['notes']
+
+    else:
+        return jsonify({'message': f'Unknown status: {status}'}), 400
+
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        return jsonify({'message': f'Database error: {str(exc)}'}), 500
+
+    return jsonify({'message': 'Slot updated', 'slot': slot.to_dict()}), 200
+
+
+@app.route('/api/slots/<int:slot_id>', methods=['DELETE'])
+@token_required
+@role_required(['admin', 'doctor'])
+def delete_slot(slot_id):
+    """Delete a slot (admin or doctor only)."""
+    slot = ServiceSlot.query.get(slot_id)
+    if not slot:
+        return jsonify({'message': 'Slot not found'}), 404
+    db.session.delete(slot)
+    db.session.commit()
+    return jsonify({'message': 'Slot deleted'}), 200
+
+
 @app.route('/api/public/services', methods=['GET'])
 def public_services():
     """Public, un-authenticated catalogue of bookable services.
@@ -1572,6 +1722,10 @@ def init_db():
                 conn.commit()
         except Exception:
             pass  # Column already exists — ignore
+
+        # service_slots table is created by db.create_all() above since ServiceSlot is defined
+        # before init_db() is called. This pass is a no-op guard for safety.
+        pass
 
         # Create default admin user if doesn't exist
         admin = User.query.filter_by(email='admin@kayasprasha.com').first()

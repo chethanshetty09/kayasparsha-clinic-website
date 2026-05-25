@@ -158,12 +158,6 @@ function printPrescription(rx, patient) {
 
   <div class="rx-symbol">℞</div>
 
-  ${rx.diagnosis ? `<div class="section">
-    <div class="section-title">Diagnosis</div>
-    <div class="diag-box">${rx.diagnosis}</div>
-    ${rx.chief_complaint ? `<div style="font-size:13px;color:#555;margin-top:6px;"><strong>Chief Complaint:</strong> ${rx.chief_complaint}</div>` : ''}
-  </div>` : ''}
-
   ${meds.length > 0 ? `<div class="section">
     <div class="section-title">Oral Medications</div>
     <table class="med-table">
@@ -188,23 +182,6 @@ function printPrescription(rx, patient) {
       ${therapies.map(t => `<li>${t}</li>`).join('')}
     </ul>
   </div>` : ''}
-
-  ${rx.dietary_advice ? `<div class="section">
-    <div class="section-title">Dietary Advice</div>
-    <div class="advice-text">${rx.dietary_advice}</div>
-  </div>` : ''}
-
-  ${rx.lifestyle_advice ? `<div class="section">
-    <div class="section-title">Lifestyle Advice</div>
-    <div class="advice-text">${rx.lifestyle_advice}</div>
-  </div>` : ''}
-
-  ${rx.precautions ? `<div class="section">
-    <div class="section-title">Precautions</div>
-    <div class="advice-text">${rx.precautions}</div>
-  </div>` : ''}
-
-  ${rx.duration_days ? `<div class="followup">📅 Follow-up after <strong>${rx.duration_days} days</strong> from today.</div>` : ''}
 
   <div class="signature-area">
     <div class="signature-box">
@@ -416,7 +393,8 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
 
         {(user.role === 'doctor' || user.role === 'admin') && (
           <>
-            <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">Medical Form</button>
+            <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">📋 Case Sheet</button>
+            <button onClick={() => setCurrentPage('patient-history')} className="nav-btn">📜 Patient History</button>
           </>
         )}
 
@@ -428,6 +406,9 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
         {(user.role === 'receptionist' || user.role === 'admin') && (
           <button onClick={() => setCurrentPage('invoices')} className="nav-btn">Invoices</button>
         )}
+
+        {/* Slots visible to all roles */}
+        <button onClick={() => setCurrentPage('slots')} className="nav-btn">🗓 Slots</button>
 
         {user.role === 'admin' && (
           <>
@@ -587,7 +568,7 @@ export function Dashboard({ user, setCurrentPage }) {
                     <TD style={{ fontSize: 12, color: '#64748b' }}>{fmtDate(p.created_at)}</TD>
                     <TD>
                       {(user.role === 'doctor' || user.role === 'admin') && (
-                        <button className="btn" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setCurrentPage('medical-form')}>📋 Medical Form</button>
+                        <button className="btn" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setCurrentPage('medical-form')}>📋 Case Sheet</button>
                       )}
                     </TD>
                   </tr>
@@ -917,6 +898,8 @@ export function MedicalForm({ user }) {
   const [patientsLoading, setPatientsLoading] = useState(true);
   const [selectedDbId, setSelectedDbId]       = useState('');
   const [selectedInfo, setSelectedInfo]       = useState(null);
+  const [patientAge, setPatientAge]           = useState('');
+  const [patientSex, setPatientSex]           = useState('');
 
   const [formData, setFormData]   = useState(emptyMedForm);
   const [loading, setLoading]     = useState(false);
@@ -962,7 +945,23 @@ export function MedicalForm({ user }) {
       });
       const data = await res.json();
       if (res.ok) {
-        showMsg(`Medical record saved for ${selectedInfo?.name || 'patient'}! Now generate the prescription below.`);
+        // Also update patient age/sex if doctor filled them in
+        const ageVal = patientAge ? parseInt(patientAge) : null;
+        const sexVal = patientSex || null;
+        if (ageVal || sexVal) {
+          const updates = {};
+          if (ageVal) updates.age = ageVal;
+          if (sexVal) updates.sex = sexVal;
+          try {
+            await fetch(`${API_URL}/patients/${selectedDbId}`, {
+              method: 'PUT',
+              headers: getAuthHeader(),
+              body: JSON.stringify(updates)
+            });
+            setSelectedInfo(prev => prev ? { ...prev, ...updates } : prev);
+          } catch (_) {}
+        }
+        showMsg(`Case sheet saved for ${selectedInfo?.name || 'patient'}! Now generate the prescription below.`);
         setSavedRecord(data.record);
         setFormData(emptyMedForm);
       } else {
@@ -1033,12 +1032,14 @@ export function MedicalForm({ user }) {
     setSavedRx(null);
     setSelectedDbId('');
     setSelectedInfo(null);
+    setPatientAge('');
+    setPatientSex('');
     setRxForm(emptyRxForm);
   };
 
   return (
     <div className="page-container" style={{ maxWidth: 900 }}>
-      <h2 style={{ marginBottom: 6 }}>Medical Form &amp; Prescription</h2>
+      <h2 style={{ marginBottom: 6 }}>Case Sheet &amp; Prescription</h2>
       <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
         Select a patient → fill clinical details → save → generate prescription → print/download.
       </p>
@@ -1063,10 +1064,33 @@ export function MedicalForm({ user }) {
               <PatientSelect
                 patients={patients}
                 value={selectedDbId}
-                onChange={(dbId, pat) => { setSelectedDbId(dbId); setSelectedInfo(pat); }}
+                onChange={(dbId, pat) => {
+                  setSelectedDbId(dbId);
+                  setSelectedInfo(pat);
+                  setPatientAge(pat?.age || '');
+                  setPatientSex(pat?.sex || '');
+                }}
                 required
                 label="Select Patient *"
               />
+              {selectedDbId && (
+                <div className="form-row" style={{ marginTop: 12 }}>
+                  <div className="form-group">
+                    <label>Patient Age (years) <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>— update if needed</span></label>
+                    <input type="number" value={patientAge} onChange={e => setPatientAge(e.target.value)}
+                      min="0" max="120" placeholder="e.g. 35" />
+                  </div>
+                  <div className="form-group">
+                    <label>Patient Sex <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>— update if needed</span></label>
+                    <select value={patientSex} onChange={e => setPatientSex(e.target.value)}>
+                      <option value="">— Not specified —</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             )}
           </div>
 
@@ -2386,7 +2410,7 @@ export function AppointmentsPage({ user, setCurrentPage }) {
                         <>
                           <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
                             className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>
-                            📋 Medical Form
+                            📋 Case Sheet
                           </button>
                           <button onClick={() => setCurrentPage && setCurrentPage('prescriptions')}
                             className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
@@ -2482,6 +2506,468 @@ export function ReportsPage() {
       </div>
 
       {loading && <p style={{ color: '#64748b', marginTop: 20, textAlign: 'center' }}>⏳ Generating report…</p>}
+    </div>
+  );
+}
+
+
+// ==================== PATIENT HISTORY COMPONENT ====================
+
+export function PatientHistory({ user }) {
+  const [patients, setPatients]             = useState([]);
+  const [patientsLoading, setPatientsLoading] = useState(true);
+  const [selectedDbId, setSelectedDbId]     = useState('');
+  const [selectedInfo, setSelectedInfo]     = useState(null);
+  const [records, setRecords]               = useState([]);
+  const [prescriptions, setPrescriptions]   = useState([]);
+  const [loading, setLoading]               = useState(false);
+  const [expandedRec, setExpandedRec]       = useState(null);
+
+  useEffect(() => { fetchPatients(); }, []);
+
+  const fetchPatients = async () => {
+    setPatientsLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/patients`, { headers: getAuthHeader() });
+      const d = await res.json();
+      setPatients(d.patients || []);
+    } catch (e) { console.error(e); }
+    finally { setPatientsLoading(false); }
+  };
+
+  const fetchHistory = async (dbId) => {
+    setLoading(true);
+    setRecords([]);
+    setPrescriptions([]);
+    setExpandedRec(null);
+    try {
+      const [mrRes, rxRes] = await Promise.all([
+        fetch(`${API_URL}/patients/${dbId}/medical-records`, { headers: getAuthHeader() }),
+        fetch(`${API_URL}/prescriptions?patient_id=${dbId}`, { headers: getAuthHeader() }),
+      ]);
+      const mrData = await mrRes.json();
+      const rxData = await rxRes.json();
+      setRecords(mrData.records || []);
+      setPrescriptions(rxData.prescriptions || []);
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  };
+
+  const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
+  const getRxForRecord = (recId) => prescriptions.find(rx => rx.medical_record_id === recId);
+
+  return (
+    <div className="page-container" style={{ maxWidth: 1000 }}>
+      <h2 style={{ marginBottom: 6 }}>📜 Patient History</h2>
+      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
+        Search a patient to view all their past case sheets and prescriptions.
+      </p>
+
+      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 24 }}>
+        {patientsLoading ? (
+          <p style={{ color: '#64748b', fontSize: 13 }}>Loading patient list…</p>
+        ) : (
+          <PatientSelect
+            patients={patients}
+            value={selectedDbId}
+            onChange={(dbId, pat) => {
+              setSelectedDbId(dbId);
+              setSelectedInfo(pat);
+              if (dbId) fetchHistory(dbId);
+              else { setRecords([]); setPrescriptions([]); }
+            }}
+            label="Search Patient"
+          />
+        )}
+      </div>
+
+      {loading && (
+        <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>⏳ Loading history…</div>
+      )}
+
+      {!loading && selectedDbId && records.length === 0 && (
+        <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8, padding: 20, textAlign: 'center', color: '#92400e' }}>
+          No case sheets found for this patient yet.
+        </div>
+      )}
+
+      {!loading && records.length > 0 && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <h3 style={{ color: '#1e293b', fontSize: 15 }}>
+              {records.length} Visit{records.length !== 1 ? 's' : ''} on record for <strong>{selectedInfo?.name}</strong>
+            </h3>
+          </div>
+
+          {records.slice().reverse().map((rec) => {
+            const rx = getRxForRecord(rec.id);
+            const isOpen = expandedRec === rec.id;
+            return (
+              <div key={rec.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10, marginBottom: 12, overflow: 'hidden' }}>
+                {/* Header row */}
+                <div
+                  onClick={() => setExpandedRec(isOpen ? null : rec.id)}
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    padding: '14px 18px', cursor: 'pointer', background: isOpen ? '#f0fdf4' : '#f8fafc',
+                    borderBottom: isOpen ? '1px solid #d1fae5' : 'none' }}>
+                  <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 700, color: '#1e293b', fontSize: 14 }}>📅 {fmtDate(rec.visit_date)}</span>
+                    {rec.is_follow_up && <span style={{ background: '#dbeafe', color: '#1d4ed8', fontSize: 11, padding: '2px 8px', borderRadius: 20, fontWeight: 600 }}>Follow-up</span>}
+                    {rx && <span style={{ background: '#f0fdf4', color: '#15803d', fontSize: 11, padding: '2px 8px', borderRadius: 20, fontWeight: 600 }}>💊 Prescription: {rx.prescription_id}</span>}
+                  </div>
+                  <span style={{ color: '#64748b', fontSize: 13 }}>{isOpen ? '▲ Collapse' : '▼ Expand'}</span>
+                </div>
+
+                {/* Detail body */}
+                {isOpen && (
+                  <div style={{ padding: '16px 20px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+                      {[
+                        ['Chief Complaint', rec.chief_complaint],
+                        ['Diagnosis', rec.diagnosis],
+                        ['Previous History', rec.previous_medical_history],
+                        ['Family History', rec.family_history],
+                        ['Current Medications', rec.current_medications],
+                        ['Examination Findings', rec.examination_findings],
+                        ['Treatment Notes', rec.treatment_notes],
+                      ].filter(([, v]) => v).map(([label, value]) => (
+                        <div key={label} style={{ background: '#f8fafc', borderRadius: 6, padding: '10px 14px' }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{label}</div>
+                          <div style={{ fontSize: 13, color: '#1e293b', whiteSpace: 'pre-wrap' }}>{value}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {rx && (
+                      <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '14px 18px', marginTop: 8 }}>
+                        <div style={{ fontWeight: 700, color: '#15803d', fontSize: 13, marginBottom: 10 }}>💊 Prescription — {rx.prescription_id}</div>
+                        {(rx.oral_medications || []).length > 0 && (
+                          <div style={{ marginBottom: 10 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Oral Medications</div>
+                            <ul style={{ margin: 0, paddingLeft: 18 }}>
+                              {(rx.oral_medications || []).map((m, i) => <li key={i} style={{ fontSize: 13, color: '#1e293b', marginBottom: 3 }}>{m}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                        {(rx.panchakarma_therapies || []).length > 0 && (
+                          <div style={{ marginBottom: 10 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Therapies</div>
+                            <ul style={{ margin: 0, paddingLeft: 18 }}>
+                              {(rx.panchakarma_therapies || []).map((t, i) => <li key={i} style={{ fontSize: 13, color: '#1e293b', marginBottom: 3 }}>{t}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                        {rx.dietary_advice && (
+                          <div style={{ marginBottom: 8 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Dietary Advice: </span>
+                            <span style={{ fontSize: 13, color: '#1e293b' }}>{rx.dietary_advice}</span>
+                          </div>
+                        )}
+                        {rx.lifestyle_advice && (
+                          <div style={{ marginBottom: 8 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Lifestyle Advice: </span>
+                            <span style={{ fontSize: 13, color: '#1e293b' }}>{rx.lifestyle_advice}</span>
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+                          <button className="btn btn-primary" style={{ fontSize: 12, padding: '5px 12px' }}
+                            onClick={() => printPrescription(rx, selectedInfo)}>
+                            🖨 Print Prescription
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ==================== SLOT SCHEDULER COMPONENT ====================
+
+const SLOT_TIMES = [
+  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
+  '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
+  '14:00', '14:30', '15:00', '15:30', '16:00', '16:30',
+  '17:00', '17:30', '18:00', '18:30', '19:00', '19:30',
+];
+
+export function SlotScheduler({ user }) {
+  const today = new Date().toISOString().split('T')[0];
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [slots, setSlots]               = useState([]);
+  const [services, setServices]         = useState([]);
+  const [patients, setPatients]         = useState([]);
+  const [loading, setLoading]           = useState(false);
+  const [message, setMessage]           = useState({ text: '', type: '' });
+
+  // New slot form
+  const [showAddSlot, setShowAddSlot]   = useState(false);
+  const [addForm, setAddForm]           = useState({ time_start: '09:00', service_id: '', notes: '' });
+
+  // Book slot modal
+  const [bookTarget, setBookTarget]     = useState(null); // slot to book
+  const [bookPatientId, setBookPatientId] = useState('');
+  const [bookNotes, setBookNotes]       = useState('');
+  const [bookLoading, setBookLoading]   = useState(false);
+
+  useEffect(() => { fetchAll(); }, [selectedDate]); // eslint-disable-line
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const [slotRes, svcRes, patRes] = await Promise.all([
+        fetch(`${API_URL}/slots?date=${selectedDate}`, { headers: getAuthHeader() }),
+        fetch(`${API_URL}/services`, { headers: getAuthHeader() }),
+        fetch(`${API_URL}/patients`, { headers: getAuthHeader() }),
+      ]);
+      const slotData = await slotRes.json();
+      const svcData  = await svcRes.json();
+      const patData  = await patRes.json();
+      setSlots(slotData.slots || []);
+      setServices(svcData.services || []);
+      setPatients(patData.patients || []);
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  };
+
+  const showMsg = (text, type = 'success') => {
+    setMessage({ text, type });
+    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
+  };
+
+  const handleAddSlot = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`${API_URL}/slots`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ date: selectedDate, ...addForm, service_id: addForm.service_id ? parseInt(addForm.service_id) : null })
+      });
+      const d = await res.json();
+      if (res.ok) {
+        showMsg('Slot created successfully.');
+        setShowAddSlot(false);
+        setAddForm({ time_start: '09:00', service_id: '', notes: '' });
+        fetchAll();
+      } else {
+        showMsg(d.message || 'Failed to create slot.', 'error');
+      }
+    } catch { showMsg('Network error.', 'error'); }
+  };
+
+  const handleBookSlot = async () => {
+    if (!bookPatientId) { showMsg('Please select a patient.', 'error'); return; }
+    setBookLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/slots/${bookTarget.id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ patient_id: parseInt(bookPatientId), status: 'booked', notes: bookNotes })
+      });
+      const d = await res.json();
+      if (res.ok) {
+        showMsg('Slot booked successfully!');
+        setBookTarget(null);
+        setBookPatientId('');
+        setBookNotes('');
+        fetchAll();
+      } else {
+        showMsg(d.message || 'Failed to book slot.', 'error');
+      }
+    } catch { showMsg('Network error.', 'error'); }
+    finally { setBookLoading(false); }
+  };
+
+  const handleCancelSlot = async (slotId) => {
+    if (!window.confirm('Mark this slot as available again?')) return;
+    try {
+      const res = await fetch(`${API_URL}/slots/${slotId}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ status: 'available', patient_id: null, notes: '' })
+      });
+      if (res.ok) { showMsg('Slot released.'); fetchAll(); }
+    } catch { showMsg('Network error.', 'error'); }
+  };
+
+  const handleDeleteSlot = async (slotId) => {
+    if (!window.confirm('Delete this slot permanently?')) return;
+    try {
+      const res = await fetch(`${API_URL}/slots/${slotId}`, { method: 'DELETE', headers: getAuthHeader() });
+      if (res.ok) { showMsg('Slot deleted.'); fetchAll(); }
+    } catch { showMsg('Network error.', 'error'); }
+  };
+
+  const available = slots.filter(s => s.status === 'available');
+  const booked    = slots.filter(s => s.status === 'booked');
+
+  const statusStyle = {
+    available: { bg: '#f0fdf4', color: '#15803d', border: '#86efac', label: '✅ Available' },
+    booked:    { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', label: '📌 Booked' },
+    blocked:   { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', label: '🚫 Blocked' },
+  };
+
+  return (
+    <div className="page-container" style={{ maxWidth: 1000 }}>
+      <h2 style={{ marginBottom: 6 }}>🗓 Appointment Slots</h2>
+      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
+        Manage available time slots. Receptionist and doctor can view and book slots for patients.
+      </p>
+
+      {message.text && (
+        <div className={`message ${message.type === 'error' ? 'error' : 'success'}`} style={{ marginBottom: 16 }}>
+          {message.text}
+        </div>
+      )}
+
+      {/* Date picker + summary */}
+      <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 20, flexWrap: 'wrap' }}>
+        <div>
+          <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4 }}>Select Date</label>
+          <input type="date" value={selectedDate} min={today}
+            onChange={e => setSelectedDate(e.target.value)}
+            style={{ padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14 }} />
+        </div>
+        <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+          <span style={{ background: '#f0fdf4', color: '#15803d', padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600 }}>
+            ✅ {available.length} Available
+          </span>
+          <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600 }}>
+            📌 {booked.length} Booked
+          </span>
+        </div>
+        {(user.role === 'admin' || user.role === 'doctor') && (
+          <button className="btn btn-primary" style={{ marginTop: 18, fontSize: 13 }}
+            onClick={() => setShowAddSlot(s => !s)}>
+            {showAddSlot ? '✕ Cancel' : '+ Add Slot'}
+          </button>
+        )}
+      </div>
+
+      {/* Add slot form */}
+      {showAddSlot && (
+        <form onSubmit={handleAddSlot} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 20 }}>
+          <h3 style={{ fontSize: 15, marginBottom: 14, color: '#1e293b' }}>Add New Slot for {selectedDate}</h3>
+          <div className="form-row">
+            <div className="form-group">
+              <label>Time *</label>
+              <select value={addForm.time_start} onChange={e => setAddForm(p => ({ ...p, time_start: e.target.value }))} required>
+                {SLOT_TIMES.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Service (optional)</label>
+              <select value={addForm.service_id} onChange={e => setAddForm(p => ({ ...p, service_id: e.target.value }))}>
+                <option value="">— Any service —</option>
+                {services.filter(s => s.is_active).map(s => (
+                  <option key={s.id} value={s.id}>{s.service_name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="form-group">
+            <label>Notes (optional)</label>
+            <input type="text" value={addForm.notes} onChange={e => setAddForm(p => ({ ...p, notes: e.target.value }))}
+              placeholder="e.g. reserved for Panchakarma, morning only" />
+          </div>
+          <button type="submit" className="btn btn-primary" style={{ fontSize: 13 }}>💾 Save Slot</button>
+        </form>
+      )}
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>⏳ Loading slots…</div>
+      ) : slots.length === 0 ? (
+        <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8, padding: 24, textAlign: 'center', color: '#92400e' }}>
+          No slots defined for this date.
+          {(user.role === 'admin' || user.role === 'doctor') && <> Click <strong>+ Add Slot</strong> above to create them.</>}
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+          {slots.slice().sort((a, b) => a.time_start.localeCompare(b.time_start)).map(slot => {
+            const st = statusStyle[slot.status] || statusStyle.available;
+            return (
+              <div key={slot.id} style={{ background: st.bg, border: `1px solid ${st.border}`, borderRadius: 10, padding: '14px 16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 18, color: '#1e293b' }}>{slot.time_start}</div>
+                    <div style={{ fontSize: 12, color: st.color, fontWeight: 600, marginTop: 2 }}>{st.label}</div>
+                  </div>
+                </div>
+                {slot.service_name && (
+                  <div style={{ fontSize: 12, color: '#475569', marginTop: 6 }}>🏥 {slot.service_name}</div>
+                )}
+                {slot.status === 'booked' && slot.patient_name && (
+                  <div style={{ fontSize: 12, color: '#1d4ed8', marginTop: 4 }}>👤 {slot.patient_name}</div>
+                )}
+                {slot.notes && (
+                  <div style={{ fontSize: 11, color: '#64748b', marginTop: 4, fontStyle: 'italic' }}>{slot.notes}</div>
+                )}
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  {slot.status === 'available' && (
+                    <button className="btn btn-primary" style={{ fontSize: 11, padding: '4px 10px' }}
+                      onClick={() => { setBookTarget(slot); setBookPatientId(''); setBookNotes(''); }}>
+                      📌 Book
+                    </button>
+                  )}
+                  {slot.status === 'booked' && (user.role === 'admin' || user.role === 'receptionist') && (
+                    <button className="btn" style={{ fontSize: 11, padding: '4px 10px', background: '#f1f5f9', color: '#475569' }}
+                      onClick={() => handleCancelSlot(slot.id)}>
+                      ↩ Release
+                    </button>
+                  )}
+                  {(user.role === 'admin' || user.role === 'doctor') && (
+                    <button className="btn-delete" style={{ fontSize: 11, padding: '4px 8px' }}
+                      onClick={() => handleDeleteSlot(slot.id)}>
+                      🗑
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Book slot modal */}
+      {bookTarget && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: 12, padding: 28, maxWidth: 480, width: '90%', boxShadow: '0 8px 32px rgba(0,0,0,0.2)' }}>
+            <h3 style={{ marginBottom: 16, color: '#1e293b' }}>📌 Book Slot — {bookTarget.time_start} on {selectedDate}</h3>
+            {bookTarget.service_name && <p style={{ color: '#475569', fontSize: 13, marginBottom: 12 }}>Service: {bookTarget.service_name}</p>}
+            <div className="form-group" style={{ marginBottom: 14 }}>
+              <label>Select Patient *</label>
+              <PatientSelect
+                patients={patients}
+                value={bookPatientId}
+                onChange={(dbId) => setBookPatientId(dbId)}
+                required
+                label="Select Patient *"
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 20 }}>
+              <label>Notes (optional)</label>
+              <input type="text" value={bookNotes} onChange={e => setBookNotes(e.target.value)}
+                placeholder="e.g. first visit, bring reports" />
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button className="btn btn-primary" onClick={handleBookSlot} disabled={bookLoading || !bookPatientId}>
+                {bookLoading ? 'Booking…' : '✅ Confirm Booking'}
+              </button>
+              <button className="btn" onClick={() => setBookTarget(null)} style={{ background: '#f1f5f9', color: '#475569' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

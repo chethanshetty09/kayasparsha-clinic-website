@@ -1061,36 +1061,38 @@ export function MedicalForm({ user }) {
             ) : patients.length === 0 ? (
               <p style={{ color: '#dc2626', fontSize: 13 }}>No registered patients. Please register a patient first.</p>
             ) : (
-              <PatientSelect
-                patients={patients}
-                value={selectedDbId}
-                onChange={(dbId, pat) => {
-                  setSelectedDbId(dbId);
-                  setSelectedInfo(pat);
-                  setPatientAge(pat?.age || '');
-                  setPatientSex(pat?.sex || '');
-                }}
-                required
-                label="Select Patient *"
-              />
-              {selectedDbId && (
-                <div className="form-row" style={{ marginTop: 12 }}>
-                  <div className="form-group">
-                    <label>Patient Age (years) <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>— update if needed</span></label>
-                    <input type="number" value={patientAge} onChange={e => setPatientAge(e.target.value)}
-                      min="0" max="120" placeholder="e.g. 35" />
+              <>
+                <PatientSelect
+                  patients={patients}
+                  value={selectedDbId}
+                  onChange={(dbId, pat) => {
+                    setSelectedDbId(dbId);
+                    setSelectedInfo(pat);
+                    setPatientAge(pat?.age || '');
+                    setPatientSex(pat?.sex || '');
+                  }}
+                  required
+                  label="Select Patient *"
+                />
+                {selectedDbId && (
+                  <div className="form-row" style={{ marginTop: 12 }}>
+                    <div className="form-group">
+                      <label>Patient Age (years) <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>— update if needed</span></label>
+                      <input type="number" value={patientAge} onChange={e => setPatientAge(e.target.value)}
+                        min="0" max="120" placeholder="e.g. 35" />
+                    </div>
+                    <div className="form-group">
+                      <label>Patient Sex <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>— update if needed</span></label>
+                      <select value={patientSex} onChange={e => setPatientSex(e.target.value)}>
+                        <option value="">— Not specified —</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
                   </div>
-                  <div className="form-group">
-                    <label>Patient Sex <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>— update if needed</span></label>
-                    <select value={patientSex} onChange={e => setPatientSex(e.target.value)}>
-                      <option value="">— Not specified —</option>
-                      <option value="male">Male</option>
-                      <option value="female">Female</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </div>
-                </div>
-              )}
+                )}
+              </>
             )}
           </div>
 

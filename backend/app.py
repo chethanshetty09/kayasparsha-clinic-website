@@ -1272,9 +1272,14 @@ def list_slots():
 
 @app.route('/api/slots', methods=['POST'])
 @token_required
-@role_required(['admin', 'doctor'])
 def create_slot():
-    """Create a new available slot (admin or doctor only)."""
+    """Create and optionally immediately book a slot.
+
+    Any authenticated role can call this.  If patient_id is provided the slot
+    is created with status='booked' in one round-trip (the normal receptionist
+    workflow).  If no patient_id is given the slot is created as 'available'
+    (admin / doctor planning workflow).
+    """
     data = request.get_json() or {}
     date       = data.get('date')
     time_start = data.get('time_start')
@@ -1284,24 +1289,36 @@ def create_slot():
     # Prevent exact duplicate slot
     existing = ServiceSlot.query.filter_by(date=date, time_start=time_start).first()
     if existing:
-        return jsonify({'message': f'A slot already exists at {time_start} on {date}'}), 409
+        # If the existing slot is already booked, reject
+        if existing.status == 'booked':
+            return jsonify({'message': f'Slot at {time_start} on {date} is already booked'}), 409
+        # Otherwise update and re-book it
+        slot = existing
+    else:
+        slot = ServiceSlot(
+            date=date,
+            time_start=time_start,
+            created_by=request.user_db_id,
+        )
+        db.session.add(slot)
 
-    slot = ServiceSlot(
-        date=date,
-        time_start=time_start,
-        service_id=data.get('service_id'),
-        notes=data.get('notes', ''),
-        status='available',
-        created_by=request.user_db_id,
-    )
-    db.session.add(slot)
+    patient_id = data.get('patient_id')
+    slot.service_id = data.get('service_id')
+    slot.notes      = data.get('notes', '')
+    if patient_id:
+        slot.patient_id = int(patient_id)
+        slot.booked_by  = request.user_db_id
+        slot.status     = 'booked'
+    else:
+        slot.status = 'available'
+
     try:
         db.session.commit()
     except Exception as exc:
         db.session.rollback()
         return jsonify({'message': f'Database error: {str(exc)}'}), 500
 
-    return jsonify({'message': 'Slot created', 'slot': slot.to_dict()}), 201
+    return jsonify({'message': 'Slot saved', 'slot': slot.to_dict()}), 201
 
 
 @app.route('/api/slots/<int:slot_id>', methods=['PUT'])
@@ -1364,12 +1381,17 @@ def update_slot(slot_id):
 
 @app.route('/api/slots/<int:slot_id>', methods=['DELETE'])
 @token_required
-@role_required(['admin', 'doctor'])
 def delete_slot(slot_id):
-    """Delete a slot (admin or doctor only)."""
+    """Delete / release a slot.
+    - Receptionist can only delete booked slots (releasing them back to available).
+    - Admin / doctor can delete any slot.
+    """
     slot = ServiceSlot.query.get(slot_id)
     if not slot:
         return jsonify({'message': 'Slot not found'}), 404
+    role = request.user_role
+    if role not in ('admin', 'doctor') and slot.status != 'booked':
+        return jsonify({'message': 'Insufficient permissions to delete this slot'}), 403
     db.session.delete(slot)
     db.session.commit()
     return jsonify({'message': 'Slot deleted'}), 200

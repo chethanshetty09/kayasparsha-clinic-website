@@ -157,10 +157,10 @@ export default function Chatbot() {
       .catch(() => {
         // Fall back to a small static list if the API is unreachable
         setServices([
-          { service_id: 'consultation', service_name: 'Ayurvedic Consultation', category: 'consultation', price: 500 },
-          { service_id: 'abhyanga', service_name: 'Abhyanga Massage', category: 'panchakarma', price: 1000 },
-          { service_id: 'shirodhara', service_name: 'Shirodhara', category: 'panchakarma', price: 1250 },
-          { service_id: 'panchakarma', service_name: 'Panchakarma Programme', category: 'panchakarma', price: 8000 },
+          { service_id: 'consultation', service_name: 'Ayurvedic Consultation', category: 'consultation' },
+          { service_id: 'abhyanga', service_name: 'Abhyanga Massage', category: 'panchakarma' },
+          { service_id: 'shirodhara', service_name: 'Shirodhara', category: 'panchakarma' },
+          { service_id: 'panchakarma', service_name: 'Panchakarma Programme', category: 'panchakarma' },
         ]);
       })
       .finally(() => setServicesLoading(false));
@@ -361,7 +361,7 @@ export default function Chatbot() {
               servicesLoading
                 ? [{ label: 'Loading services…', value: '__loading__' }]
                 : services.slice(0, 10).map((s) => ({
-                    label: `${s.service_name} · ₹${Math.round(s.price)}`,
+                    label: s.service_name,
                     value: s.service_id,
                     svc: s,
                   }))

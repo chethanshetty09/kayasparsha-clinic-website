@@ -1,7 +1,7 @@
 import React from 'react';
 
 // WhatsApp clinic number — update this to match your actual number (with country code, no +)
-const WA_NUMBER = '919900000000'; // ← Replace with real WhatsApp number
+const WA_NUMBER = '919606209376'; // ← Replace with real WhatsApp number
 
 const WA_ICON = (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ flexShrink: 0 }}>

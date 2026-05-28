@@ -8,7 +8,7 @@ import React, { useState, useEffect, useRef } from 'react';
 // API Helper — same-origin in production ("/api" served by Flask at
 // kayasparshaclinic.com/api), dev uses CRA proxy (see package.json).
 const API_URL = process.env.REACT_APP_API_URL || '/api';
-const WA_NUMBER = process.env.REACT_APP_WHATSAPP_NUMBER || '919900000000';
+const WA_NUMBER = process.env.REACT_APP_WHATSAPP_NUMBER || '919606209376';
 
 const getAuthHeader = () => {
   const token = localStorage.getItem('token');
@@ -136,7 +136,7 @@ function printPrescription(rx, patient) {
       <div style="font-size:11px;color:#555;margin-top:4px;">Kengeri, Bangalore — www.kayasparsha.com</div>
     </div>
     <div class="clinic-contact">
-      📞 +91 99000 00000<br/>
+      📞 +91 9606209376<br/>
       ✉ support@kayasparsha.com<br/>
       Reg. No: AYUSH/KA/XXXX
     </div>
@@ -247,7 +247,7 @@ function printInvoice(inv) {
   <div class="header">
     <div>
       <div class="clinic-name">🌿 KayaSparsha Ayurvedic Clinic</div>
-      <div class="clinic-sub">Kengeri, Bangalore &nbsp;|&nbsp; +91 99000 00000 &nbsp;|&nbsp; support@kayasparsha.com</div>
+      <div class="clinic-sub">Kengeri, Bangalore &nbsp;|&nbsp; +91 9606209376 &nbsp;|&nbsp; support@kayasparsha.com</div>
     </div>
     <div>
       <div class="invoice-title">INVOICE</div>
@@ -2692,94 +2692,85 @@ export function PatientHistory({ user }) {
 }
 
 
-// ==================== SLOT SCHEDULER COMPONENT ====================
 
-const SLOT_TIMES = [
-  '08:00', '08:30', '09:00', '09:30', '10:00', '10:30',
-  '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
-  '14:00', '14:30', '15:00', '15:30', '16:00', '16:30',
-  '17:00', '17:30', '18:00', '18:30', '19:00', '19:30',
-];
+// ==================== SLOT SCHEDULER COMPONENT ====================
+// Full day grid: all half-hour slots 8am–8pm shown as placeholders.
+// Click any slot to book it for a patient (service + optional notes).
+// Click a booked slot to view details or release it.
+
+// Generate 08:00–19:30 in 30-min steps
+const DAY_GRID = (() => {
+  const times = [];
+  for (let h = 8; h < 20; h++) {
+    times.push(`${String(h).padStart(2, '0')}:00`);
+    times.push(`${String(h).padStart(2, '0')}:30`);
+  }
+  return times;
+})();
 
 export function SlotScheduler({ user }) {
   const today = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState(today);
-  const [slots, setSlots]               = useState([]);
+  const [bookings, setBookings]         = useState([]);   // DB records for this date
   const [services, setServices]         = useState([]);
   const [patients, setPatients]         = useState([]);
   const [loading, setLoading]           = useState(false);
   const [message, setMessage]           = useState({ text: '', type: '' });
 
-  // New slot form
-  const [showAddSlot, setShowAddSlot]   = useState(false);
-  const [addForm, setAddForm]           = useState({ time_start: '09:00', service_id: '', notes: '' });
+  // Modal state
+  const [activeTime, setActiveTime]   = useState(null);   // '09:00' etc.
+  const [activeSlot, setActiveSlot]   = useState(null);   // existing DB record or null
+  const [bookForm, setBookForm]       = useState({ patient_id: '', service_id: '', notes: '' });
+  const [bookLoading, setBookLoading] = useState(false);
 
-  // Book slot modal
-  const [bookTarget, setBookTarget]     = useState(null); // slot to book
-  const [bookPatientId, setBookPatientId] = useState('');
-  const [bookNotes, setBookNotes]       = useState('');
-  const [bookLoading, setBookLoading]   = useState(false);
-
-  useEffect(() => { fetchAll(); }, [selectedDate]); // eslint-disable-line
+  useEffect(() => { fetchAll(); }, [selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchAll = async () => {
     setLoading(true);
     try {
       const [slotRes, svcRes, patRes] = await Promise.all([
         fetch(`${API_URL}/slots?date=${selectedDate}`, { headers: getAuthHeader() }),
-        fetch(`${API_URL}/services`, { headers: getAuthHeader() }),
-        fetch(`${API_URL}/patients`, { headers: getAuthHeader() }),
+        fetch(`${API_URL}/services`,                   { headers: getAuthHeader() }),
+        fetch(`${API_URL}/patients`,                   { headers: getAuthHeader() }),
       ]);
-      const slotData = await slotRes.json();
-      const svcData  = await svcRes.json();
-      const patData  = await patRes.json();
-      setSlots(slotData.slots || []);
-      setServices(svcData.services || []);
-      setPatients(patData.patients || []);
+      setBookings((await slotRes.json()).slots || []);
+      setServices((await svcRes.json()).services || []);
+      setPatients((await patRes.json()).patients || []);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   };
 
   const showMsg = (text, type = 'success') => {
     setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
+    setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   };
 
-  const handleAddSlot = async (e) => {
-    e.preventDefault();
+  const openTime = (time) => {
+    const existing = bookings.find(b => b.time_start === time);
+    setActiveTime(time);
+    setActiveSlot(existing || null);
+    setBookForm({ patient_id: '', service_id: '', notes: '' });
+  };
+
+  const handleBook = async () => {
+    if (!bookForm.patient_id) { showMsg('Please select a patient.', 'error'); return; }
+    setBookLoading(true);
     try {
       const res = await fetch(`${API_URL}/slots`, {
         method: 'POST',
         headers: getAuthHeader(),
-        body: JSON.stringify({ date: selectedDate, ...addForm, service_id: addForm.service_id ? parseInt(addForm.service_id) : null })
-      });
-      const d = await res.json();
-      if (res.ok) {
-        showMsg('Slot created successfully.');
-        setShowAddSlot(false);
-        setAddForm({ time_start: '09:00', service_id: '', notes: '' });
-        fetchAll();
-      } else {
-        showMsg(d.message || 'Failed to create slot.', 'error');
-      }
-    } catch { showMsg('Network error.', 'error'); }
-  };
-
-  const handleBookSlot = async () => {
-    if (!bookPatientId) { showMsg('Please select a patient.', 'error'); return; }
-    setBookLoading(true);
-    try {
-      const res = await fetch(`${API_URL}/slots/${bookTarget.id}`, {
-        method: 'PUT',
-        headers: getAuthHeader(),
-        body: JSON.stringify({ patient_id: parseInt(bookPatientId), status: 'booked', notes: bookNotes })
+        body: JSON.stringify({
+          date:       selectedDate,
+          time_start: activeTime,
+          service_id: bookForm.service_id ? parseInt(bookForm.service_id) : null,
+          patient_id: parseInt(bookForm.patient_id),
+          notes:      bookForm.notes || '',
+        }),
       });
       const d = await res.json();
       if (res.ok) {
         showMsg('Slot booked successfully!');
-        setBookTarget(null);
-        setBookPatientId('');
-        setBookNotes('');
+        closeModal();
         fetchAll();
       } else {
         showMsg(d.message || 'Failed to book slot.', 'error');
@@ -2788,40 +2779,29 @@ export function SlotScheduler({ user }) {
     finally { setBookLoading(false); }
   };
 
-  const handleCancelSlot = async (slotId) => {
-    if (!window.confirm('Mark this slot as available again?')) return;
+  const handleRelease = async (slotId) => {
+    if (!window.confirm('Release this slot? The patient booking will be removed.')) return;
     try {
       const res = await fetch(`${API_URL}/slots/${slotId}`, {
-        method: 'PUT',
+        method: 'DELETE',
         headers: getAuthHeader(),
-        body: JSON.stringify({ status: 'available', patient_id: null, notes: '' })
       });
-      if (res.ok) { showMsg('Slot released.'); fetchAll(); }
+      if (res.ok) { showMsg('Slot released — now available again.'); closeModal(); fetchAll(); }
+      else { const d = await res.json(); showMsg(d.message || 'Failed.', 'error'); }
     } catch { showMsg('Network error.', 'error'); }
   };
 
-  const handleDeleteSlot = async (slotId) => {
-    if (!window.confirm('Delete this slot permanently?')) return;
-    try {
-      const res = await fetch(`${API_URL}/slots/${slotId}`, { method: 'DELETE', headers: getAuthHeader() });
-      if (res.ok) { showMsg('Slot deleted.'); fetchAll(); }
-    } catch { showMsg('Network error.', 'error'); }
-  };
+  const closeModal = () => { setActiveTime(null); setActiveSlot(null); };
 
-  const available = slots.filter(s => s.status === 'available');
-  const booked    = slots.filter(s => s.status === 'booked');
-
-  const statusStyle = {
-    available: { bg: '#f0fdf4', color: '#15803d', border: '#86efac', label: '✅ Available' },
-    booked:    { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', label: '📌 Booked' },
-    blocked:   { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', label: '🚫 Blocked' },
-  };
+  const bookedCount   = bookings.filter(b => b.status === 'booked').length;
+  const availableCount = DAY_GRID.length - bookedCount;
 
   return (
-    <div className="page-container" style={{ maxWidth: 1000 }}>
+    <div className="page-container" style={{ maxWidth: 1100 }}>
       <h2 style={{ marginBottom: 6 }}>🗓 Appointment Slots</h2>
-      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
-        Manage available time slots. Receptionist and doctor can view and book slots for patients.
+      <p style={{ color: '#64748b', fontSize: 13, marginBottom: 20 }}>
+        All time slots for the selected date are shown below. Click any <strong style={{ color: '#15803d' }}>Available</strong> slot
+        to book it for a patient. Click a <strong style={{ color: '#1d4ed8' }}>Booked</strong> slot to view or release it.
       </p>
 
       {message.text && (
@@ -2830,143 +2810,187 @@ export function SlotScheduler({ user }) {
         </div>
       )}
 
-      {/* Date picker + summary */}
-      <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 20, flexWrap: 'wrap' }}>
+      {/* Controls row */}
+      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', marginBottom: 24, flexWrap: 'wrap' }}>
         <div>
-          <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4 }}>Select Date</label>
-          <input type="date" value={selectedDate} min={today}
+          <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 4, color: '#1e293b' }}>Date</label>
+          <input type="date" value={selectedDate}
             onChange={e => setSelectedDate(e.target.value)}
-            style={{ padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14 }} />
+            style={{ padding: '8px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#1e293b', background: '#fff' }} />
         </div>
-        <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
-          <span style={{ background: '#f0fdf4', color: '#15803d', padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600 }}>
-            ✅ {available.length} Available
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <span style={{ background: '#f0fdf4', color: '#15803d', padding: '7px 16px', borderRadius: 20, fontSize: 13, fontWeight: 600, border: '1px solid #86efac' }}>
+            ✅ {availableCount} Available
           </span>
-          <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '6px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600 }}>
-            📌 {booked.length} Booked
+          <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '7px 16px', borderRadius: 20, fontSize: 13, fontWeight: 600, border: '1px solid #bfdbfe' }}>
+            📌 {bookedCount} Booked
           </span>
         </div>
-        {(user.role === 'admin' || user.role === 'doctor') && (
-          <button className="btn btn-primary" style={{ marginTop: 18, fontSize: 13 }}
-            onClick={() => setShowAddSlot(s => !s)}>
-            {showAddSlot ? '✕ Cancel' : '+ Add Slot'}
-          </button>
-        )}
       </div>
 
-      {/* Add slot form */}
-      {showAddSlot && (
-        <form onSubmit={handleAddSlot} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 20 }}>
-          <h3 style={{ fontSize: 15, marginBottom: 14, color: '#1e293b' }}>Add New Slot for {selectedDate}</h3>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Time *</label>
-              <select value={addForm.time_start} onChange={e => setAddForm(p => ({ ...p, time_start: e.target.value }))} required>
-                {SLOT_TIMES.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
-            <div className="form-group">
-              <label>Service (optional)</label>
-              <select value={addForm.service_id} onChange={e => setAddForm(p => ({ ...p, service_id: e.target.value }))}>
-                <option value="">— Any service —</option>
-                {services.filter(s => s.is_active).map(s => (
-                  <option key={s.id} value={s.id}>{s.service_name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="form-group">
-            <label>Notes (optional)</label>
-            <input type="text" value={addForm.notes} onChange={e => setAddForm(p => ({ ...p, notes: e.target.value }))}
-              placeholder="e.g. reserved for Panchakarma, morning only" />
-          </div>
-          <button type="submit" className="btn btn-primary" style={{ fontSize: 13 }}>💾 Save Slot</button>
-        </form>
-      )}
+      {/* Legend */}
+      <div style={{ display: 'flex', gap: 20, marginBottom: 16, fontSize: 12, color: '#64748b', flexWrap: 'wrap' }}>
+        <span>🟢 Click green slot → book for patient</span>
+        <span>🔵 Click blue slot → view details / release</span>
+      </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>⏳ Loading slots…</div>
-      ) : slots.length === 0 ? (
-        <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8, padding: 24, textAlign: 'center', color: '#92400e' }}>
-          No slots defined for this date.
-          {(user.role === 'admin' || user.role === 'doctor') && <> Click <strong>+ Add Slot</strong> above to create them.</>}
-        </div>
+        <div style={{ textAlign: 'center', padding: 48, color: '#64748b' }}>⏳ Loading slots…</div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
-          {slots.slice().sort((a, b) => a.time_start.localeCompare(b.time_start)).map(slot => {
-            const st = statusStyle[slot.status] || statusStyle.available;
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
+          {DAY_GRID.map(time => {
+            const slot   = bookings.find(b => b.time_start === time);
+            const booked = slot && slot.status === 'booked';
             return (
-              <div key={slot.id} style={{ background: st.bg, border: `1px solid ${st.border}`, borderRadius: 10, padding: '14px 16px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 18, color: '#1e293b' }}>{slot.time_start}</div>
-                    <div style={{ fontSize: 12, color: st.color, fontWeight: 600, marginTop: 2 }}>{st.label}</div>
-                  </div>
-                </div>
-                {slot.service_name && (
-                  <div style={{ fontSize: 12, color: '#475569', marginTop: 6 }}>🏥 {slot.service_name}</div>
+              <div
+                key={time}
+                onClick={() => openTime(time)}
+                style={{
+                  background:   booked ? '#eff6ff' : '#f0fdf4',
+                  border:       `2px solid ${booked ? '#93c5fd' : '#6ee7b7'}`,
+                  borderRadius: 10,
+                  padding:      '12px 12px 10px',
+                  cursor:       'pointer',
+                  transition:   'transform 0.1s, box-shadow 0.1s',
+                  userSelect:   'none',
+                }}
+                onMouseOver={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(0,0,0,0.10)'; }}
+                onMouseOut={e =>  { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = ''; }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 17, color: '#0f172a' }}>{time}</div>
+                {booked ? (
+                  <>
+                    <div style={{ fontSize: 11, color: '#1d4ed8', fontWeight: 600, marginTop: 4 }}>📌 Booked</div>
+                    <div style={{ fontSize: 11, color: '#334155', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      👤 {slot.patient_name}
+                    </div>
+                    {slot.service_name && (
+                      <div style={{ fontSize: 10, color: '#64748b', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        🏥 {slot.service_name}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ fontSize: 11, color: '#15803d', fontWeight: 600, marginTop: 4 }}>✅ Available</div>
                 )}
-                {slot.status === 'booked' && slot.patient_name && (
-                  <div style={{ fontSize: 12, color: '#1d4ed8', marginTop: 4 }}>👤 {slot.patient_name}</div>
-                )}
-                {slot.notes && (
-                  <div style={{ fontSize: 11, color: '#64748b', marginTop: 4, fontStyle: 'italic' }}>{slot.notes}</div>
-                )}
-                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                  {slot.status === 'available' && (
-                    <button className="btn btn-primary" style={{ fontSize: 11, padding: '4px 10px' }}
-                      onClick={() => { setBookTarget(slot); setBookPatientId(''); setBookNotes(''); }}>
-                      📌 Book
-                    </button>
-                  )}
-                  {slot.status === 'booked' && (user.role === 'admin' || user.role === 'receptionist') && (
-                    <button className="btn" style={{ fontSize: 11, padding: '4px 10px', background: '#f1f5f9', color: '#475569' }}
-                      onClick={() => handleCancelSlot(slot.id)}>
-                      ↩ Release
-                    </button>
-                  )}
-                  {(user.role === 'admin' || user.role === 'doctor') && (
-                    <button className="btn-delete" style={{ fontSize: 11, padding: '4px 8px' }}
-                      onClick={() => handleDeleteSlot(slot.id)}>
-                      🗑
-                    </button>
-                  )}
-                </div>
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Book slot modal */}
-      {bookTarget && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: '#fff', borderRadius: 12, padding: 28, maxWidth: 480, width: '90%', boxShadow: '0 8px 32px rgba(0,0,0,0.2)' }}>
-            <h3 style={{ marginBottom: 16, color: '#1e293b' }}>📌 Book Slot — {bookTarget.time_start} on {selectedDate}</h3>
-            {bookTarget.service_name && <p style={{ color: '#475569', fontSize: 13, marginBottom: 12 }}>Service: {bookTarget.service_name}</p>}
-            <div className="form-group" style={{ marginBottom: 14 }}>
-              <label>Select Patient *</label>
-              <PatientSelect
-                patients={patients}
-                value={bookPatientId}
-                onChange={(dbId) => setBookPatientId(dbId)}
-                required
-                label="Select Patient *"
-              />
-            </div>
-            <div className="form-group" style={{ marginBottom: 20 }}>
-              <label>Notes (optional)</label>
-              <input type="text" value={bookNotes} onChange={e => setBookNotes(e.target.value)}
-                placeholder="e.g. first visit, bring reports" />
-            </div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button className="btn btn-primary" onClick={handleBookSlot} disabled={bookLoading || !bookPatientId}>
-                {bookLoading ? 'Booking…' : '✅ Confirm Booking'}
-              </button>
-              <button className="btn" onClick={() => setBookTarget(null)} style={{ background: '#f1f5f9', color: '#475569' }}>
-                Cancel
-              </button>
-            </div>
+      {/* ── Modal ── */}
+      {activeTime && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ background: '#fff', borderRadius: 14, padding: '28px 28px 24px',
+            maxWidth: 500, width: '100%', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' }}>
+
+            {activeSlot && activeSlot.status === 'booked' ? (
+              /* ── View booked slot ── */
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+                  <div>
+                    <h3 style={{ color: '#0f172a', fontSize: 18, marginBottom: 2 }}>📌 {activeTime}</h3>
+                    <p style={{ color: '#64748b', fontSize: 13 }}>{selectedDate}</p>
+                  </div>
+                  <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600 }}>Booked</span>
+                </div>
+
+                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '14px 18px', marginBottom: 22 }}>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <div style={{ fontSize: 14 }}>
+                      <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Patient</span><br />
+                      <strong style={{ color: '#0f172a' }}>{activeSlot.patient_name}</strong>
+                      {activeSlot.patient_pid && <span style={{ color: '#64748b', fontSize: 12 }}> · {activeSlot.patient_pid}</span>}
+                    </div>
+                    {activeSlot.service_name && (
+                      <div style={{ fontSize: 14 }}>
+                        <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Service</span><br />
+                        <strong style={{ color: '#0f172a' }}>{activeSlot.service_name}</strong>
+                      </div>
+                    )}
+                    {activeSlot.notes && (
+                      <div style={{ fontSize: 13, color: '#475569', fontStyle: 'italic' }}>
+                        <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, fontStyle: 'normal' }}>Notes</span><br />
+                        {activeSlot.notes}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10 }}>
+                  {(user.role === 'admin' || user.role === 'receptionist') && (
+                    <button onClick={() => handleRelease(activeSlot.id)}
+                      style={{ padding: '9px 18px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
+                      ↩ Release Slot
+                    </button>
+                  )}
+                  <button onClick={closeModal}
+                    style={{ padding: '9px 18px', background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13 }}>
+                    Close
+                  </button>
+                </div>
+              </>
+            ) : (
+              /* ── Book available slot ── */
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+                  <div>
+                    <h3 style={{ color: '#0f172a', fontSize: 18, marginBottom: 2 }}>Book Slot — {activeTime}</h3>
+                    <p style={{ color: '#64748b', fontSize: 13 }}>{selectedDate}</p>
+                  </div>
+                  <span style={{ background: '#f0fdf4', color: '#15803d', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600 }}>Available</span>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 14 }}>
+                  <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 5, color: '#334155' }}>
+                    Service <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
+                  </label>
+                  <select value={bookForm.service_id}
+                    onChange={e => setBookForm(p => ({ ...p, service_id: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff' }}>
+                    <option value="">— Select a service —</option>
+                    {services.filter(s => s.is_active).map(s => (
+                      <option key={s.id} value={s.id}>{s.service_name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ marginBottom: 14 }}>
+                  <PatientSelect
+                    patients={patients}
+                    value={bookForm.patient_id}
+                    onChange={(dbId) => setBookForm(p => ({ ...p, patient_id: dbId }))}
+                    required
+                    label="Patient *"
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 22 }}>
+                  <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 5, color: '#334155' }}>
+                    Notes <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
+                  </label>
+                  <input type="text" value={bookForm.notes}
+                    onChange={e => setBookForm(p => ({ ...p, notes: e.target.value }))}
+                    placeholder="e.g. first visit, bring reports…"
+                    style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff', boxSizing: 'border-box' }} />
+                </div>
+
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button onClick={handleBook} disabled={bookLoading || !bookForm.patient_id}
+                    style={{ padding: '10px 22px', background: bookLoading || !bookForm.patient_id ? '#94a3b8' : 'var(--primary-color, #2C5F2D)',
+                      color: '#fff', border: 'none', borderRadius: 6, cursor: bookLoading || !bookForm.patient_id ? 'not-allowed' : 'pointer',
+                      fontWeight: 600, fontSize: 14 }}>
+                    {bookLoading ? 'Booking…' : '✅ Confirm Booking'}
+                  </button>
+                  <button onClick={closeModal}
+                    style={{ padding: '10px 18px', background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 14 }}>
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

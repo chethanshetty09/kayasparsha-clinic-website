@@ -1820,6 +1820,20 @@ def init_db():
 
         active_names = {name for name, _, _ in services_data}
 
+        existing_service_ids = {row[0] for row in db.session.query(Service.service_id).all()}
+
+        def _unique_service_id(name: str, price: float) -> str:
+            import re
+            slug = re.sub(r'[^A-Z0-9]', '', name.upper())[:6] or 'SVC'
+            base = f"SVC-{slug}-{int(price)}"
+            candidate = base
+            suffix = 1
+            while candidate in existing_service_ids:
+                suffix += 1
+                candidate = f"{base}-{suffix}"
+            existing_service_ids.add(candidate)
+            return candidate
+
         for service_name, category, price in services_data:
             existing = Service.query.filter_by(service_name=service_name).first()
             if existing:
@@ -1828,9 +1842,8 @@ def init_db():
                 existing.category = category
                 existing.is_active = True
             else:
-                service_id = f"SVC-{service_name[:3].upper()}-{int(price)}"
                 service = Service(
-                    service_id=service_id,
+                    service_id=_unique_service_id(service_name, price),
                     service_name=service_name,
                     category=category,
                     price=price

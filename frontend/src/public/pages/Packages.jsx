@@ -16,65 +16,52 @@ function waLink(packageName) {
 
 const PACKAGES = [
   {
-    icon: '🌱', name: 'Detox Lite', duration: '3 Days', featured: false,
-    note: 'Ideal for first-timers',
+    icon: '🧘', name: 'Stress Relief Package', duration: 'Multi-session', featured: false,
+    note: 'For burnout, anxiety & sleep concerns',
     includes: [
-      'Doctor consultation & assessment',
-      '3 full therapy sessions',
-      'Take-home herbal prescription',
-      'Diet & lifestyle guidance'
+      'Doctor consultation',
+      '3 Abhyanga + Steam sessions',
+      '2 Shirodhara sessions',
+      '1 Nasya session'
     ]
   },
   {
-    icon: '🔥', name: 'Panchakarma Basic', duration: '7 Days', featured: true,
-    note: 'Our signature detox programme',
+    icon: '🦴', name: 'Back Pain Package', duration: '5 Sessions', featured: false,
+    note: 'For chronic back & spine discomfort',
     includes: [
-      'Consultation + Prakriti analysis',
-      '7 customised therapy sessions',
-      'Abhyanga + Shirodhara included',
-      'Herbal medicines & oils',
-      'Post-programme follow-up'
+      'Kati Basti (5 sessions)',
+      'Abhyanga + Steam (5 sessions)'
     ]
   },
   {
-    icon: '✨', name: 'Panchakarma Full', duration: '14 Days', featured: false,
-    note: 'Complete detox & rejuvenation',
+    icon: '⚖️', name: 'Weight Loss Package', duration: 'Multi-session', featured: true,
+    note: 'Guided fat-loss & metabolism reset',
     includes: [
-      'Full Panchakarma protocols',
-      '14 therapy sessions',
-      'Vamana or Virechana included',
-      'All medicines & oils',
-      '2 follow-up consultations'
+      'Udwartana (3 sessions)',
+      'Virechana',
+      'Steam therapy',
+      'Diet consultation'
     ]
   },
   {
-    icon: '🦴', name: 'Back & Spine Care', duration: '7 Days', featured: false,
-    note: 'For desk workers & IT professionals',
+    icon: '🤱', name: "Women's Wellness Package", duration: 'Multi-session', featured: false,
+    note: 'Hormonal balance & holistic care for women',
     includes: [
-      'Kati Basti + Abhyanga + Steam',
-      '7 targeted therapy sessions',
-      'Pain relief oils & liniments',
-      'Ergonomic guidance'
+      'Abhyanga',
+      'Virechana',
+      'Uttara Basti (where applicable)',
+      'Diet & lifestyle counselling'
     ]
   },
   {
-    icon: '🧘', name: 'Stress Relief', duration: '5 Days', featured: false,
-    note: 'For burnout & anxiety',
+    icon: '🔥', name: '7-Day Panchakarma Detox', duration: '7 Days', featured: true,
+    note: 'Launch Offer — our signature detox programme',
     includes: [
-      'Shirodhara + Abhyanga + Nasya',
-      '5 calming sessions',
-      'Brahmi & Ashwagandha prescriptions',
-      'Sleep & stress protocol'
-    ]
-  },
-  {
-    icon: '🤱', name: 'Post-Delivery Care', duration: '10 Sessions', featured: false,
-    note: 'For new mothers',
-    includes: [
-      'Abhyanga + herbal bath + steam',
-      '10 postnatal therapy sessions',
-      'Lactation & recovery support',
-      'Dietary counselling'
+      'Doctor consultation',
+      'Abhyanga + Steam (5 sittings)',
+      'Mild Virechana',
+      'Personalised diet chart',
+      'Follow-up consultation'
     ]
   }
 ];

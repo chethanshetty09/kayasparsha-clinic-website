@@ -6,23 +6,42 @@ const CONSULT = [
   { t: 'Teleconsultation', sub: 'Online video consultation with prescription', dur: 'Virtual' }
 ];
 
-const THERAPY = [
-  { t: 'Abhyanga — Full body oil massage', dur: '60 min' },
-  { t: 'Shirodhara — Oil stream on forehead', dur: '45 min' },
-  { t: 'Kati / Greeva / Janu Basti — Localised oil pooling', dur: '30–45 min' },
-  { t: 'Udvartana — Herbal powder massage', dur: '45 min' },
-  { t: 'Nasyam — Nasal therapy', dur: '20–30 min' },
-  { t: 'Pizhichil — Oil bath therapy', dur: '60–90 min' },
-  { t: 'Njavarakizhi — Rice bundle massage', dur: '60 min' },
-  { t: 'Steam Bath / Swedana — Herbal steam', dur: '15–20 min' }
+const DAILY = [
+  { t: 'Abhyanga + Steam — Full body oil massage with steam', dur: '60 min' },
+  { t: 'Padabhyanga — Foot massage therapy', dur: '30 min' },
+  { t: 'Shiro Abhyanga — Head oil massage', dur: '30 min' },
+  { t: 'Udwartana + Steam — Herbal powder massage with steam', dur: '60 min' }
+];
+
+const HEAD_STRESS = [
+  { t: 'Shirodhara (Takra/Oil) — Oil stream on forehead', dur: '45 min' },
+  { t: 'Shiropichu — Medicated oil pooling on scalp', dur: '30 min' },
+  { t: 'Shirovasti — Oil retention therapy for head', dur: '45 min' },
+  { t: 'Nasya — Nasal therapy', dur: '30 min' },
+  { t: 'Head-Neck-Shoulder Therapy — Targeted relief massage', dur: '30 min' }
+];
+
+const BASTI = [
+  { t: 'Matra Basti — Mild medicated enema', dur: '—' },
+  { t: 'Anuvasana Basti — Oil-based enema therapy', dur: '—' },
+  { t: 'Kashaya Basti — Herbal decoction enema', dur: '—' },
+  { t: 'Yoga Basti Package — 8-day Panchakarma Basti programme', dur: '8 days' },
+  { t: 'Kati Basti — Localised oil pooling on lower back', dur: '45 min' },
+  { t: 'Greeva Basti — Localised oil pooling on neck', dur: '45 min' },
+  { t: 'Janu Basti — Localised oil pooling on knees', dur: '45 min' },
+  { t: 'Netra Tarpana — Medicated ghee eye therapy', dur: '45 min' }
+];
+
+const KIZHI = [
+  { t: 'Patra Pinda Sweda — Herbal leaf bundle massage', dur: 'Local / Full body' },
+  { t: 'Choorna Pinda Sweda — Herbal powder bundle massage', dur: 'Local / Full body' },
+  { t: 'Njavarakizhi — Medicated rice bundle massage', dur: 'Local / Full body' }
 ];
 
 const PANCHAKARMA = [
   { t: 'Vamana — Therapeutic emesis (Kapha purge)', dur: 'Half day' },
   { t: 'Virechana — Purgation therapy (Pitta cleanse)', dur: 'Half day' },
-  { t: 'Basti — Medicated enema (Vata therapy)', dur: '30–45 min' },
-  { t: 'Nasyam (Panchakarma) — Deep nasal therapy', dur: '30–45 min' },
-  { t: 'Raktamokshana — Blood purification', dur: 'As prescribed' }
+  { t: 'Nasya Course — Extended nasal therapy course', dur: 'Course' }
 ];
 
 const PRICE_NOTE = 'Personalised pricing based on your constitution & treatment duration — contact us for details';
@@ -58,6 +77,15 @@ function Table({ rows, consult }) {
   );
 }
 
+const TABS = [
+  { key: 'consult', label: 'Consultations', rows: CONSULT, consult: true },
+  { key: 'daily', label: 'Daily Therapies', rows: DAILY },
+  { key: 'head_stress', label: 'Head & Stress Relief', rows: HEAD_STRESS },
+  { key: 'basti', label: 'Basti Therapies', rows: BASTI },
+  { key: 'kizhi', label: 'Kizhi Therapies', rows: KIZHI },
+  { key: 'panchakarma', label: 'Panchakarma', rows: PANCHAKARMA }
+];
+
 export default function Treatments() {
   const [tab, setTab] = useState('consult');
 
@@ -74,19 +102,25 @@ export default function Treatments() {
           ✦ {PRICE_NOTE}
         </p>
         <div className="treat-tabs fade-up">
-          <button className={`treat-tab ${tab === 'consult' ? 'active' : ''}`} onClick={() => setTab('consult')}>Consultations</button>
-          <button className={`treat-tab ${tab === 'therapy' ? 'active' : ''}`} onClick={() => setTab('therapy')}>Therapies</button>
-          <button className={`treat-tab ${tab === 'panchakarma' ? 'active' : ''}`} onClick={() => setTab('panchakarma')}>Panchakarma</button>
+          {TABS.map((tb) => (
+            <button
+              key={tb.key}
+              className={`treat-tab ${tab === tb.key ? 'active' : ''}`}
+              onClick={() => setTab(tb.key)}
+            >
+              {tb.label}
+            </button>
+          ))}
         </div>
-        <div className={`treat-panel fade-up ${tab === 'consult' ? 'active' : ''}`} style={{ display: tab === 'consult' ? 'block' : 'none' }}>
-          <Table rows={CONSULT} consult />
-        </div>
-        <div className={`treat-panel fade-up ${tab === 'therapy' ? 'active' : ''}`} style={{ display: tab === 'therapy' ? 'block' : 'none' }}>
-          <Table rows={THERAPY} />
-        </div>
-        <div className={`treat-panel fade-up ${tab === 'panchakarma' ? 'active' : ''}`} style={{ display: tab === 'panchakarma' ? 'block' : 'none' }}>
-          <Table rows={PANCHAKARMA} />
-        </div>
+        {TABS.map((tb) => (
+          <div
+            key={tb.key}
+            className={`treat-panel fade-up ${tab === tb.key ? 'active' : ''}`}
+            style={{ display: tab === tb.key ? 'block' : 'none' }}
+          >
+            <Table rows={tb.rows} consult={tb.consult} />
+          </div>
+        ))}
         <div className="fade-up" style={{ marginTop: 32, padding: '16px 24px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, textAlign: 'center' }}>
           <p style={{ color: 'rgba(240,235,224,0.7)', fontSize: 14 }}>
             Charges vary based on your Prakriti assessment and treatment plan.{' '}

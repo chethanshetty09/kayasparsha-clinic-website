@@ -5,7 +5,6 @@ import AboutSection from '../sections/AboutSection';
 import ServicesSection from '../sections/ServicesSection';
 import DoshaSection from '../sections/DoshaSection';
 import PhilosophySection from '../sections/PhilosophySection';
-import TestimonialsSection from '../sections/TestimonialsSection';
 
 export default function Home() {
   return (
@@ -18,7 +17,7 @@ export default function Home() {
           <h1 className="hero-title">
             Ancient<br />Wisdom,<br /><em>Everyday</em><br />Healing
           </h1>
-          <p className="hero-subtitle">Ayurveda for Everyday Skin</p>
+          <p className="hero-subtitle">Ayurveda for Everyday Life</p>
           <p className="hero-desc">
             Experience authentic Panchakarma therapies and personalised Ayurvedic care
             at KayaSparsha — Bangalore's newest wellness destination rooted in
@@ -63,7 +62,6 @@ export default function Home() {
       <PhilosophySection />
       <ServicesSection />
       <DoshaSection />
-      <TestimonialsSection />
     </>
   );
 }

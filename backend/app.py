@@ -1767,21 +1767,67 @@ def init_db():
             admin.set_password(default_pw)
             db.session.add(admin)
 
-        # Create sample services
+        # Clinic services & package price list (per Clinic Package Details — June 2026)
         services_data = [
+            # Consultations
             ('Consultation', 'consultation', 500),
-            ('Abhyanga (Oil Massage)', 'panchakarma', 1500),
-            ('Shirodhara', 'panchakarma', 2000),
-            ('Basti Therapy', 'panchakarma', 3000),
-            ('Nasya Therapy', 'panchakarma', 1500),
-            ('Snehapana (Medicated Oil Intake)', 'panchakarma', 800),
-            ('Swedana (Steam Therapy)', 'panchakarma', 1200),
-            ('Pizhichil (Oil Stream Bath)', 'panchakarma', 2500),
+
+            # Daily Therapies
+            ('Abhyanga + Steam', 'daily_therapy', 1200),
+            ('Padabhyanga', 'daily_therapy', 500),
+            ('Shiro Abhyanga', 'daily_therapy', 500),
+            ('Udwartana + Steam', 'daily_therapy', 2000),
+
+            # Head & Stress Management Therapies
+            ('Shirodhara (Takra/Oil)', 'head_stress', 2000),
+            ('Shiropichu', 'head_stress', 800),
+            ('Shirovasti', 'head_stress', 2000),
+            ('Nasya', 'head_stress', 600),
+            ('Head-Neck-Shoulder Therapy', 'head_stress', 800),
+
+            # Basti Procedures
+            ('Matra Basti', 'basti', 600),
+            ('Anuvasana Basti', 'basti', 800),
+            ('Kashaya Basti', 'basti', 1200),
+            ('Yoga Basti Package (8 days)', 'basti', 8000),
+
+            # Localized Basti Therapies
+            ('Kati Basti', 'localized_basti', 600),
+            ('Greeva Basti', 'localized_basti', 600),
+            ('Janu Basti', 'localized_basti', 800),
+            ('Netra Tarpana', 'localized_basti', 1000),
+
+            # Kizhi Therapies (priced by body area — local / full body)
+            ('Patra Pinda Sweda (Local)', 'kizhi', 500),
+            ('Patra Pinda Sweda (Full Body)', 'kizhi', 1200),
+            ('Choorna Pinda Sweda (Local)', 'kizhi', 500),
+            ('Choorna Pinda Sweda (Full Body)', 'kizhi', 1200),
+            ('Njavarakizhi (Local)', 'kizhi', 800),
+            ('Njavarakizhi (Full Body)', 'kizhi', 2000),
+
+            # Classical Panchakarma Procedures
+            ('Vamana', 'panchakarma', 8000),
+            ('Virechana', 'panchakarma', 10000),
+            ('Nasya Course', 'panchakarma', 4000),
+
+            # High-Demand Package Combos
+            ('Stress Relief Package', 'package', 7999),
+            ('Back Pain Package', 'package', 9999),
+            ('Weight Loss Package', 'package', 14999),
+            ("Women's Wellness Package", 'package', 15999),
+            ('7-Day Panchakarma Detox (Launch Offer)', 'package', 9999),
         ]
+
+        active_names = {name for name, _, _ in services_data}
 
         for service_name, category, price in services_data:
             existing = Service.query.filter_by(service_name=service_name).first()
-            if not existing:
+            if existing:
+                # Keep prices/categories in sync with the latest price list
+                existing.price = price
+                existing.category = category
+                existing.is_active = True
+            else:
                 service_id = f"SVC-{service_name[:3].upper()}-{int(price)}"
                 service = Service(
                     service_id=service_id,
@@ -1790,6 +1836,10 @@ def init_db():
                     price=price
                 )
                 db.session.add(service)
+
+        # Deactivate any old services that are no longer offered
+        for old_service in Service.query.filter(~Service.service_name.in_(active_names)).all():
+            old_service.is_active = False
 
         db.session.commit()
         print("Database initialized successfully!")

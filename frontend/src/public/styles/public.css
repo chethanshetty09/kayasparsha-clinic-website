@@ -849,4 +849,11 @@ footer {
   .dosha-tab { flex-direction: row; justify-content: flex-start; gap: 16px; }
   .dosha-panel { grid-template-columns: 1fr; padding: 32px 24px; gap: 32px; }
   .dosha-two-col { grid-template-columns: 1fr; }
+  .enquiry-grid { grid-template-columns: 1fr !important; gap: 40px !important; }
+  .enquiry-form-row { grid-template-columns: 1fr !important; }
+  .enquiry-form-card { padding: 28px 20px !important; }
+}
+
+@media (max-width: 480px) {
+  .enquiry-form-card { padding: 24px 16px !important; }
 }

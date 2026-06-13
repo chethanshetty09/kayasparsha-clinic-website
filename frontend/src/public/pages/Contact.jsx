@@ -135,7 +135,7 @@ export default function Contact() {
                 </div>
                 <div className="form-group">
                   <label>Phone Number *</label>
-                  <input type="tel" name="phone" value={form.phone} onChange={onChange} placeholder="+91 XXXXX XXXXX" />
+                  <input type="tel" name="phone" value={form.phone} onChange={onChange} placeholder="+91 96062 09376" />
                 </div>
               </div>
               <div className="form-group">
@@ -219,7 +219,7 @@ export default function Contact() {
                 <div className="loc-icon">📞</div>
                 <div className="loc-text">
                   <h4>Contact</h4>
-                  <p>+91 XXXXX XXXXX<br />info@kayasparsha.com</p>
+                  <p>+91 96062 09376<br />info@kayasparsha.com</p>
                 </div>
               </div>
               <div className="loc-item">

@@ -2238,6 +2238,26 @@ export function AppointmentsPage({ user, setCurrentPage }) {
     } finally { setUpdatingId(null); }
   };
 
+  const registerPatient = async (id) => {
+    setUpdatingId(id);
+    try {
+      const res  = await fetch(`${API_URL}/appointments/${id}/register-patient`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const pid = data.patient && data.patient.patient_id;
+        showMsg(data.already_registered
+          ? `Already registered — Patient ID ${pid}`
+          : `Registered as new patient — Patient ID ${pid}`);
+        fetchAppointments();
+      } else {
+        showMsg(data.message || 'Could not register patient', 'error');
+      }
+    } finally { setUpdatingId(null); }
+  };
+
   const showMsg = (text, type = 'success') => {
     setMessage({ text, type });
     setTimeout(() => setMessage(''), 3500);
@@ -2384,6 +2404,12 @@ export function AppointmentsPage({ user, setCurrentPage }) {
                   </td>
                   <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {/* All roles: register enquiry as a patient */}
+                      <button onClick={() => registerPatient(a.id)} disabled={updatingId === a.id}
+                        className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#ecfdf5', color: '#047857', border: '1px solid #6ee7b7' }}
+                        title="Register this enquiry as a patient (or look up their Patient ID if already registered)">
+                        👤 Register Patient
+                      </button>
                       {/* Receptionist / Admin actions */}
                       {(user.role === 'admin' || user.role === 'receptionist') && (
                         <>

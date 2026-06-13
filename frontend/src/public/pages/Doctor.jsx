@@ -10,8 +10,8 @@ export default function Doctor() {
             <div className="doctor-photo-frame">
               <div className="doctor-placeholder">🧑‍⚕️</div>
               <div className="doctor-tag">
-                <h3>Dr. [Your Name]</h3>
-                <p>Chief Ayurvedic Physician</p>
+                <h3>Dr. Shruthi Shetty</h3>
+                <p>BAMS, MD</p>
               </div>
             </div>
             <div className="doctor-accent-box">
@@ -25,7 +25,7 @@ export default function Doctor() {
               Guided by <em>Expertise</em>,<br />Driven by Care
             </h2>
             <p className="doctor-credentials">
-              BAMS · Ayurvedic Physician · Panchakarma Specialist
+              BAMS, MD · Ayurvedic Physician · Panchakarma Specialist
             </p>
             <p className="doctor-bio">
               Our lead physician brings deep expertise in classical Ayurvedic medicine,

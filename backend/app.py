@@ -1143,6 +1143,67 @@ def update_public_appointment_status(appt_id):
     return jsonify({'message': 'Appointment updated', 'appointment': appt.to_dict()}), 200
 
 
+@app.route('/api/appointments/<int:appt_id>/register-patient', methods=['POST'])
+@token_required
+@role_required(['admin', 'receptionist', 'doctor'])
+def register_patient_from_appointment(appt_id):
+    """Register a website/chatbot enquiry as a full Patient record.
+
+    Available to all three staff roles (admin, doctor, receptionist) so
+    whoever picks up a new enquiry first can register the person without
+    waiting on another module. If a patient with this phone number already
+    exists, returns that patient instead of creating a duplicate.
+    """
+    appt = PublicAppointment.query.get(appt_id)
+    if not appt:
+        return jsonify({'message': 'Appointment not found'}), 404
+
+    # Already registered? (matched by phone)
+    existing = Patient.query.filter_by(phone=appt.phone).first()
+    if existing:
+        return jsonify({
+            'message': f'Already registered as patient {existing.patient_id}',
+            'patient': existing.to_dict(),
+            'already_registered': True
+        }), 200
+
+    import random
+    date_str = datetime.now().strftime('%Y%m%d')
+    patient_id = None
+    for _ in range(10):
+        candidate = f"KY-{date_str}-{random.randint(1000, 9999)}"
+        if not Patient.query.filter_by(patient_id=candidate).first():
+            patient_id = candidate
+            break
+    if not patient_id:
+        return jsonify({'message': 'Could not generate unique patient ID, please retry'}), 500
+
+    patient = Patient(
+        patient_id=patient_id,
+        name=appt.name,
+        phone=appt.phone,
+        email=appt.email,
+        created_by=request.user_db_id
+    )
+    db.session.add(patient)
+
+    # Mark the enquiry as booked once registered, unless already cancelled.
+    if appt.status not in ('cancelled', 'booked'):
+        appt.status = 'booked'
+
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'message': 'Database error creating patient'}), 500
+
+    return jsonify({
+        'message': f'Patient registered successfully as {patient_id}',
+        'patient': patient.to_dict(),
+        'already_registered': False
+    }), 201
+
+
 # Health Check
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -1776,12 +1837,12 @@ def init_db():
             ('Abhyanga + Steam', 'daily_therapy', 1200),
             ('Padabhyanga', 'daily_therapy', 500),
             ('Shiro Abhyanga', 'daily_therapy', 500),
-            ('Udwartana + Steam', 'daily_therapy', 2000),
+            ('Udwartana + Steam', 'daily_therapy', 1800),
 
             # Head & Stress Management Therapies
-            ('Shirodhara (Takra/Oil)', 'head_stress', 2000),
+            ('Shirodhara (Takra/Oil)', 'head_stress', 1500),
             ('Shiropichu', 'head_stress', 800),
-            ('Shirovasti', 'head_stress', 2000),
+            ('Shirovasti', 'head_stress', 1800),
             ('Nasya', 'head_stress', 600),
             ('Head-Neck-Shoulder Therapy', 'head_stress', 800),
 
@@ -1816,6 +1877,7 @@ def init_db():
             ('Weight Loss Package', 'package', 14999),
             ("Women's Wellness Package", 'package', 15999),
             ('7-Day Panchakarma Detox (Launch Offer)', 'package', 9999),
+            ('Garbha Samskara Package', 'package', 12999),
         ]
 
         active_names = {name for name, _, _ in services_data}

@@ -63,7 +63,7 @@ export default function Enquiry() {
       {/* ENQUIRY FORM + INFO */}
       <section style={{ background: 'var(--bg, #0a1a0e)', padding: '80px 0 100px' }}>
         <div className="container">
-          <div style={{
+          <div className="enquiry-grid" style={{
             display: 'grid',
             gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.2fr)',
             gap: '64px',
@@ -78,7 +78,7 @@ export default function Enquiry() {
                 {[
                   { icon: '📍', title: 'Address', text: 'KayaSparsha Ayurvedic Wellness\nKengeri Satellite Town\nBangalore – 560060, Karnataka' },
                   { icon: '🕐', title: 'Clinic Hours', text: 'Monday – Saturday: 8:00 AM – 8:00 PM\nSunday: By Appointment Only' },
-                  { icon: '📞', title: 'Call / WhatsApp', text: '+91 XXXXX XXXXX' },
+                  { icon: '📞', title: 'Call / WhatsApp', text: '+91 96062 09376' },
                   { icon: '✉️', title: 'Email', text: 'support@kayasparsha.com' },
                 ].map(item => (
                   <div key={item.title} style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
@@ -103,7 +103,7 @@ export default function Enquiry() {
             </div>
 
             {/* Right — form */}
-            <div className="fade-up" style={{
+            <div className="fade-up enquiry-form-card" style={{
               background: 'var(--bg1, #0e1f14)',
               border: '1px solid rgba(181,136,62,0.18)',
               borderRadius: 16,
@@ -147,7 +147,7 @@ export default function Enquiry() {
                   </h2>
 
                   <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                    <div className="enquiry-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                       <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         <span style={labelStyle}>Full Name *</span>
                         <input
@@ -160,7 +160,7 @@ export default function Enquiry() {
                         <span style={labelStyle}>Phone *</span>
                         <input
                           type="tel" name="phone" value={form.phone}
-                          onChange={onChange} placeholder="+91 XXXXX XXXXX"
+                          onChange={onChange} placeholder="+91 96062 09376"
                           style={inputStyle}
                         />
                       </label>

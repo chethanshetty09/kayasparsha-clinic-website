@@ -24,8 +24,7 @@ export default function Home() {
             5,000-year-old healing traditions.
           </p>
           <div className="hero-btns">
-            <Link to="/contact#appointment" className="btn-primary">Book Consultation</Link>
-            <Link to="/services" className="btn-outline">Explore Treatments</Link>
+            <Link to="/treatments" className="btn-outline">Explore Treatments</Link>
           </div>
         </div>
 
@@ -46,7 +45,7 @@ export default function Home() {
               <div className="stat-label">Treatments</div>
             </div>
             <div className="stat">
-              <div className="stat-number">9</div>
+              <div className="stat-number">6</div>
               <div className="stat-label">Packages</div>
             </div>
             <div className="stat">

@@ -1,5 +1,4 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 
 const WA_NUMBER = process.env.REACT_APP_WHATSAPP_NUMBER || '919606209376';
 
@@ -56,7 +55,6 @@ export default function ServicesSection() {
             <p className="section-label">What We Offer</p>
             <h2 className="section-title">Our Core <em>Services</em></h2>
           </div>
-          <Link to="/contact#appointment" className="btn-primary">Book a Session</Link>
         </div>
         <div className="services-grid">
           {SERVICES.map((s) => (

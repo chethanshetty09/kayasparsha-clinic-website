@@ -63,6 +63,17 @@ const PACKAGES = [
       'Personalised diet chart',
       'Follow-up consultation'
     ]
+  },
+  {
+    icon: '🤰', name: 'Garbha Samskara Package', duration: '9 Months', featured: false,
+    note: 'Antenatal care, the traditional Ayurvedic way',
+    includes: [
+      'Doctor consultation & trimester-wise care plan',
+      'Personalised Abhyanga & wellness routines',
+      'Diet & lifestyle guidance for each trimester',
+      'Herbal supplementation as advised by the doctor',
+      'Regular follow-up consultations through pregnancy'
+    ]
   }
 ];
 

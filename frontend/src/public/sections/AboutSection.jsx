@@ -36,7 +36,7 @@ export default function AboutSection() {
                 <div className="pillar-icon">🌿</div>
                 <div className="pillar-text">
                   <h4>Authentic Formulations</h4>
-                  <p>We use premium Kottakkal, AVN, and Arya Vaidya Sala oils and medicines — never compromise on quality.</p>
+                  <p>We use premium oils and medicines — never compromise on quality.</p>
                 </div>
               </div>
               <div className="pillar">

@@ -31,7 +31,7 @@ class Config:
     CLINIC_NAME = os.environ.get('CLINIC_NAME', 'Kayasprasha Clinic')
     CLINIC_ADDRESS = os.environ.get('CLINIC_ADDRESS', 'Your Address Here')
     CLINIC_PHONE = os.environ.get('CLINIC_PHONE', '+91-XXXXXXXXXX')
-    CLINIC_EMAIL = os.environ.get('CLINIC_EMAIL', 'info@kayasprasha.com')
+    CLINIC_EMAIL = os.environ.get('CLINIC_EMAIL', 'support@kayasprasha.com')
 
     # File Upload
     UPLOAD_FOLDER = os.environ.get('UPLOAD_FOLDER', 'uploads')

@@ -9,12 +9,12 @@ export default function Contact() {
           <div className="location-map">
             <div className="map-placeholder">
               <div className="map-pin">📍</div>
-              <strong style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 22, color: 'var(--forest)' }}>
+              <strong style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: 22, color: 'var(--gold-pale)' }}>
                 KayaSparsha Wellness
               </strong>
               <p style={{ color: 'var(--text-mid)' }}>Kengeri Satellite Town, Bangalore</p>
               <a
-                href="https://maps.google.com/?q=Kengeri+Satellite+Town+Bangalore"
+                href="https://share.google/daZTe2LIGUGg8G6HQ"
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ marginTop: 16, padding: '10px 24px', background: 'var(--forest)', color: 'var(--gold-pale)', textDecoration: 'none', fontSize: 12, letterSpacing: 1.5, textTransform: 'uppercase' }}
@@ -47,7 +47,7 @@ export default function Contact() {
                 <div className="loc-icon">📞</div>
                 <div className="loc-text">
                   <h4>Contact</h4>
-                  <p>+91 96062 09376<br />info@kayasparsha.com</p>
+                  <p>+91 96062 09376<br />support@kayasparsha.com</p>
                 </div>
               </div>
               <div className="loc-item">

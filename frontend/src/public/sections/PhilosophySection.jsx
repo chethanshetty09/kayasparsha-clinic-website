@@ -77,7 +77,7 @@ export default function PhilosophySection() {
             <div className="philosophy-manifesto-right">
               <p>
                 We use only premium, classically-prepared Ayurvedic medicines from
-                Kottakkal Arya Vaidya Sala and AVN Arogya. No shortcuts, no synthetic
+                authentic sources. No shortcuts, no synthetic
                 substitutes — because genuine healing demands genuine ingredients.
               </p>
               <div className="philosophy-badges">

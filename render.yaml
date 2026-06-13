@@ -68,7 +68,7 @@ services:
       - key: CLINIC_PHONE
         value: "+91 XXXXX XXXXX"
       - key: CLINIC_EMAIL
-        value: "info@kayasparsha.com"
+        value: "support@kayasparsha.com"
 
       # ── Frontend build path (auto-resolved, override if needed)
       # - key: FRONTEND_BUILD

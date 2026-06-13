@@ -1,5 +1,4 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 
 export default function Doctor() {
   return (
@@ -47,7 +46,6 @@ export default function Doctor() {
               <span className="specialty-tag">Back & Joint Care</span>
               <span className="specialty-tag">Weight Management</span>
             </div>
-            <Link to="/contact#appointment" className="btn-primary">Consult the Doctor</Link>
           </div>
         </div>
       </div>

@@ -391,11 +391,12 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
           <button onClick={() => setCurrentPage('register-patient')} className="nav-btn">Register Patient</button>
         )}
 
+        {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
+          <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">📋 Case Sheet</button>
+        )}
+
         {(user.role === 'doctor' || user.role === 'admin') && (
-          <>
-            <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">📋 Case Sheet</button>
-            <button onClick={() => setCurrentPage('patient-history')} className="nav-btn">📜 Patient History</button>
-          </>
+          <button onClick={() => setCurrentPage('patient-history')} className="nav-btn">📜 Patient History</button>
         )}
 
         {/* Prescriptions visible to doctor, admin, and receptionist (for printing) */}
@@ -2433,8 +2434,8 @@ export function AppointmentsPage({ user, setCurrentPage }) {
                           )}
                         </>
                       )}
-                      {/* Doctor actions */}
-                      {(user.role === 'doctor' || user.role === 'admin') && (
+                      {/* Doctor / receptionist actions */}
+                      {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
                         <>
                           <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
                             className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>

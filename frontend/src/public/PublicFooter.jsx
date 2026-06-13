@@ -38,7 +38,7 @@ export default function PublicFooter() {
           <ul>
             <li><Link to="/about">About</Link></li>
             <li><Link to="/doctor">Our Doctor</Link></li>
-            <li><Link to="/contact#appointment">Book Now</Link></li>
+            <li><Link to="/enquiry">Book Now</Link></li>
             <li><Link to="/contact">Find Us</Link></li>
             <li><Link to="/admin">Staff Login</Link></li>
           </ul>

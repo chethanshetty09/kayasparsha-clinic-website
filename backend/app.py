@@ -728,7 +728,7 @@ def delete_patient(patient_id):
 # Medical Records Routes
 @app.route('/api/medical-records', methods=['POST'])
 @token_required
-@role_required(['doctor', 'admin'])
+@role_required(['doctor', 'admin', 'receptionist'])
 def create_medical_record():
     """Create a new medical record"""
     data = request.get_json()
@@ -802,7 +802,7 @@ def get_patient_medical_records(patient_id):
 # Prescription Routes
 @app.route('/api/prescriptions', methods=['POST'])
 @token_required
-@role_required(['doctor', 'admin'])
+@role_required(['doctor', 'admin', 'receptionist'])
 def create_prescription():
     """Create a new prescription"""
     data = request.get_json()
@@ -1790,6 +1790,49 @@ def internal_error(error):
 
 # ====================== DATABASE INITIALIZATION ======================
 
+def _auto_migrate():
+    """Add any model columns that are missing from existing tables.
+
+    db.create_all() only creates tables that don't exist yet — it never alters
+    tables that are already there. Over time the models gain new nullable
+    columns (e.g. patients.age/sex, medical_records.is_follow_up,
+    prescriptions.pdf_generated, etc.) and on a deployment with a pre-existing
+    database those columns never get added, causing every INSERT to that table
+    to fail with a "column does not exist" 500 error — even though the code
+    and permissions are completely correct. This is a lightweight, no-Alembic
+    schema sync that keeps existing databases (SQLite or Postgres) in step
+    with the current models. Safe to run on every startup — it's a no-op once
+    columns exist.
+    """
+    try:
+        inspector = db.inspect(db.engine)
+        existing_tables = set(inspector.get_table_names())
+        for mapper in db.Model.registry.mappers:
+            table = mapper.local_table
+            if table is None or table.name not in existing_tables:
+                continue
+            existing_cols = {c['name'] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in existing_cols:
+                    continue
+                try:
+                    col_type = column.type.compile(dialect=db.engine.dialect)
+                except Exception as e:
+                    print(f"[AUTO-MIGRATE] Could not determine type for "
+                          f"{table.name}.{column.name}: {e}")
+                    continue
+                ddl = f'ALTER TABLE {table.name} ADD COLUMN {column.name} {col_type}'
+                try:
+                    with db.engine.connect() as conn:
+                        conn.execute(db.text(ddl))
+                        conn.commit()
+                    print(f"[AUTO-MIGRATE] Added missing column {table.name}.{column.name}")
+                except Exception as e:
+                    print(f"[AUTO-MIGRATE] Failed to add {table.name}.{column.name}: {e}")
+    except Exception as e:
+        print(f"[AUTO-MIGRATE] Skipped: {e}")
+
+
 def init_db():
     """Initialize database with tables and sample data"""
     with app.app_context():
@@ -1806,9 +1849,9 @@ def init_db():
         except Exception:
             pass  # Column already exists — ignore
 
-        # service_slots table is created by db.create_all() above since ServiceSlot is defined
-        # before init_db() is called. This pass is a no-op guard for safety.
-        pass
+        # Sync any other columns added to models since the DB was first created
+        # (e.g. patients.age/sex, medical_records.is_follow_up, prescriptions.*)
+        _auto_migrate()
 
         # Create default admin user if doesn't exist
         admin = User.query.filter_by(email='admin@kayasprasha.com').first()

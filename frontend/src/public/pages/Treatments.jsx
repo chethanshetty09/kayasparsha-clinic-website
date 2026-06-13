@@ -123,11 +123,7 @@ export default function Treatments() {
         ))}
         <div className="fade-up" style={{ marginTop: 32, padding: '16px 24px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, textAlign: 'center' }}>
           <p style={{ color: 'rgba(240,235,224,0.7)', fontSize: 14 }}>
-            Charges vary based on your Prakriti assessment and treatment plan.{' '}
-            <a href="/contact#appointment" style={{ color: 'var(--gold)', textDecoration: 'none', fontWeight: 600 }}>
-              Book a consultation →
-            </a>{' '}
-            and our doctor will personalise a plan for you.
+            Charges vary based on your Prakriti assessment and treatment plan, and our doctor will personalise a plan for you.
           </p>
         </div>
       </div>

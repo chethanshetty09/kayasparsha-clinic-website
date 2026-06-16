@@ -729,7 +729,7 @@ def delete_patient(patient_id):
 # Medical Records Routes
 @app.route('/api/medical-records', methods=['POST'])
 @token_required
-@role_required(['doctor', 'admin', 'receptionist'])
+@role_required(['doctor', 'admin'])
 def create_medical_record():
     """Create a new medical record"""
     data = request.get_json()
@@ -1025,9 +1025,11 @@ def create_invoice():
         subtotal += item.total_price
         db.session.add(item)
 
+    discount_pct = float(data.get('discount_percent') or 0)
+    discount_amount = round(subtotal * discount_pct / 100, 2)
     invoice.subtotal = subtotal
-    invoice.tax_amount = subtotal * 0.05  # 5% tax
-    invoice.total_amount = subtotal + invoice.tax_amount
+    invoice.tax_amount = 0  # tax removed
+    invoice.total_amount = round(subtotal - discount_amount, 2)
 
     db.session.add(invoice)
     try:

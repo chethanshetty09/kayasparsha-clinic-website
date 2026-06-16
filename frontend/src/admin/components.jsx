@@ -307,7 +307,16 @@ function printInvoice(inv) {
 
   <div class="totals">
     <div class="totals-row"><span>Subtotal:</span><span>₹${Number(inv.subtotal || 0).toFixed(2)}</span></div>
-    <div class="totals-row"><span>Tax (5%):</span><span>₹${Number(inv.tax_amount || 0).toFixed(2)}</span></div>
+    ${(() => {
+      const sub = Number(inv.subtotal || 0);
+      const tot = Number(inv.total_amount || 0);
+      const disc = sub - tot;
+      if (disc > 0.01) {
+        const pct = sub > 0 ? ((disc / sub) * 100).toFixed(1) : '0';
+        return `<div class="totals-row" style="color:#b91c1c;"><span>Discount (${pct}%):</span><span>−₹${disc.toFixed(2)}</span></div>`;
+      }
+      return '';
+    })()}
     <div class="totals-row total"><span>Total:</span><span>₹${Number(inv.total_amount || 0).toFixed(2)}</span></div>
   </div>
 
@@ -401,7 +410,8 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
           <button onClick={() => setCurrentPage('register-patient')} className="nav-btn">Register Patient</button>
         )}
 
-        {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
+        {/* Case Sheet: doctor and admin only — receptionist cannot create case sheets */}
+        {(user.role === 'doctor' || user.role === 'admin') && (
           <button onClick={() => setCurrentPage('medical-form')} className="nav-btn">📋 Case Sheet</button>
         )}
 
@@ -409,13 +419,14 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
           <button onClick={() => setCurrentPage('patient-history')} className="nav-btn">📜 Patient History</button>
         )}
 
-        {/* Prescriptions visible to doctor, admin, and receptionist (for printing) */}
+        {/* Prescriptions: doctor, admin, receptionist (read + print only for receptionist) */}
         {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
           <button onClick={() => setCurrentPage('prescriptions')} className="nav-btn">💊 Prescriptions</button>
         )}
 
-        {(user.role === 'receptionist' || user.role === 'admin') && (
-          <button onClick={() => setCurrentPage('invoices')} className="nav-btn">Invoices</button>
+        {/* Invoices: doctor, receptionist, admin */}
+        {(user.role === 'doctor' || user.role === 'receptionist' || user.role === 'admin') && (
+          <button onClick={() => setCurrentPage('invoices')} className="nav-btn">🧾 Invoices</button>
         )}
 
         {/* Slots visible to all roles */}
@@ -915,11 +926,17 @@ export function MedicalForm({ user }) {
   const [prevRecords, setPrevRecords]               = useState([]);
   const [prevRecordsLoading, setPrevRecordsLoading] = useState(false);
 
+  // Therapy / service picker
+  const [services, setServices]                     = useState([]);
+  const [selectedTherapies, setSelectedTherapies]   = useState([]); // [{id, service_name}]
+  const [therapyPickValue, setTherapyPickValue]     = useState('');
+  const [therapyNotes, setTherapyNotes]             = useState('');
+
   // After save
   const [savedRecord, setSavedRecord] = useState(null);
   const [savedRx, setSavedRx]         = useState(null);
 
-  useEffect(() => { fetchPatients(); }, []);
+  useEffect(() => { fetchPatients(); fetchServices(); }, []);
 
   const fetchPatients = async () => {
     setPatientsLoading(true);
@@ -930,6 +947,25 @@ export function MedicalForm({ user }) {
     } catch (e) { console.error('Failed to load patients', e); }
     finally { setPatientsLoading(false); }
   };
+
+  const fetchServices = async () => {
+    try {
+      const res = await fetch(`${API_URL}/services`, { headers: getAuthHeader() });
+      const d = await res.json();
+      setServices(d.services || []);
+    } catch (e) { console.error('Failed to load services', e); }
+  };
+
+  const addTherapy = (svcId) => {
+    if (!svcId) return;
+    const svc = services.find(s => String(s.id) === String(svcId));
+    if (!svc) return;
+    if (selectedTherapies.find(t => t.id === svc.id)) return; // no duplicates
+    setSelectedTherapies(prev => [...prev, { id: svc.id, service_name: svc.service_name }]);
+    setTherapyPickValue('');
+  };
+
+  const removeTherapy = (id) => setSelectedTherapies(prev => prev.filter(t => t.id !== id));
 
   const fetchPrevRecords = async (dbId) => {
     if (!dbId) { setPrevRecords([]); return; }
@@ -994,15 +1030,17 @@ export function MedicalForm({ user }) {
       const savedRec = data.record;
       setSavedRecord(savedRec);
 
-      // 2. Auto-create prescription from treatment plan / notes
-      const treatmentLines = (formData.treatment_notes || '').split('\n').map(s => s.trim()).filter(Boolean);
+      // 2. Auto-create prescription from selected therapies + custom notes
+      const therapyServiceNames = selectedTherapies.map(t => t.service_name);
+      const therapyNoteLines    = therapyNotes.split('\n').map(s => s.trim()).filter(Boolean);
+      const allTherapies        = [...therapyServiceNames, ...therapyNoteLines];
       const rxRes = await fetch(`${API_URL}/prescriptions`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify({
           patient_id: savedRec.patient_id,
           medical_record_id: savedRec.id,
-          panchakarma_therapies: treatmentLines.length > 0 ? treatmentLines : [],
+          panchakarma_therapies: allTherapies,
           oral_medications: [],
         })
       });
@@ -1042,6 +1080,9 @@ export function MedicalForm({ user }) {
     setPatientSex('');
     setFormData(emptyMedForm);
     setPrevRecords([]);
+    setSelectedTherapies([]);
+    setTherapyPickValue('');
+    setTherapyNotes('');
   };
 
   return (
@@ -1172,16 +1213,60 @@ export function MedicalForm({ user }) {
               placeholder="Ayurvedic and/or clinical diagnosis" rows="3" required />
           </div>
 
+          {/* ── Panchakarma / Therapy Recommendations ── */}
+          <div className="form-group" style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '14px 16px' }}>
+            <label style={{ color: '#15803d', fontWeight: 700, fontSize: 14 }}>
+              💆 Panchakarma / Therapy Recommendations
+              <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12, marginLeft: 6 }}>— optional; selected items appear on the prescription</span>
+            </label>
+
+            {/* Service dropdown picker */}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
+              <select
+                value={therapyPickValue}
+                onChange={e => { addTherapy(e.target.value); }}
+                style={{ flex: 1, padding: '8px 12px', border: '1px solid #86efac', borderRadius: 6, fontSize: 14, color: '#1a1a1a', background: '#fff' }}
+              >
+                <option value="">+ Pick a therapy / service…</option>
+                {services.map(s => (
+                  <option key={s.id} value={s.id}>{s.service_name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Selected therapy chips */}
+            {selectedTherapies.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                {selectedTherapies.map(t => (
+                  <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6,
+                    background: '#dcfce7', color: '#166534', border: '1px solid #86efac',
+                    borderRadius: 20, padding: '4px 12px', fontSize: 13, fontWeight: 500 }}>
+                    {t.service_name}
+                    <button type="button" onClick={() => removeTherapy(t.id)}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#166534', fontSize: 15, lineHeight: 1, padding: 0 }}>×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Custom notes */}
+            <textarea
+              value={therapyNotes}
+              onChange={e => setTherapyNotes(e.target.value)}
+              placeholder={"Additional custom therapy notes (optional)…\ne.g. Abhyanga with Dhanwantharam oil – 45 mins daily for 7 days"}
+              rows="3"
+              style={{ marginTop: 10, width: '100%', padding: '8px 12px', border: '1px solid #86efac', borderRadius: 6, fontSize: 13, boxSizing: 'border-box', background: '#fff', resize: 'vertical' }}
+            />
+          </div>
+
           <div className="form-group">
             <label>
-              Treatment Plan / Notes
-              <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12, marginLeft: 6 }}>
-                — each line becomes a treatment item on the prescription
-              </span>
+              Treatment Notes / General Instructions
+              <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12, marginLeft: 6 }}>— internal notes, not on prescription</span>
             </label>
             <textarea name="treatment_notes" value={formData.treatment_notes} onChange={handleChange}
-              placeholder={"Abhyanga – 45 mins, daily for 7 days\nShirodhara – 30 mins, 3×/week\nTriphala Churna – 5g twice daily\nAvoid cold foods and beverages"}
-              rows="6" />
+              placeholder="Lifestyle guidance, diet notes, follow-up plan, any other observations…"
+              rows="4" />
           </div>
 
           <div className="form-group checkbox" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1362,6 +1447,8 @@ export function InvoiceGenerator({ user }) {
   const [paymentMethod, setPaymentMethod] = useState('');
   const [notes, setNotes]                 = useState('');
 
+  const [discountPercent, setDiscountPercent] = useState(0);
+
   const [creating, setCreating]           = useState(false);
   const [message, setMessage]             = useState({ text: '', type: '' });
   const [lastInvoice, setLastInvoice]     = useState(null);
@@ -1429,6 +1516,13 @@ export function InvoiceGenerator({ user }) {
     setInvoiceItems(prev => prev.filter((_, i) => i !== index));
   };
 
+  const updateItemPrice = (index, newPrice) => {
+    const price = parseFloat(newPrice) || 0;
+    setInvoiceItems(prev => prev.map((item, i) =>
+      i === index ? { ...item, unit_price: price, total_price: price * item.quantity } : item
+    ));
+  };
+
   const handleCreateInvoice = async () => {
     if (!selectedPatientDbId || invoiceItems.length === 0) {
       showMsg('Please select a patient and add at least one item.', 'error');
@@ -1444,6 +1538,7 @@ export function InvoiceGenerator({ user }) {
           items: invoiceItems,
           payment_method: paymentMethod || null,
           notes: notes || null,
+          discount_percent: parseFloat(discountPercent) || 0,
         })
       });
       const data = await res.json();
@@ -1455,6 +1550,7 @@ export function InvoiceGenerator({ user }) {
         setInvoiceItems([]);
         setPaymentMethod('');
         setNotes('');
+        setDiscountPercent(0);
         fetchInvoices();
       } else {
         showMsg(data.message || 'Error creating invoice', 'error');
@@ -1486,15 +1582,15 @@ export function InvoiceGenerator({ user }) {
     const text = encodeURIComponent(
       `KayaSparsha Ayurvedic Clinic — Invoice Summary\n\n` +
       `Invoice: ${inv.invoice_id}\nPatient: ${inv.patient_name || '—'}\nDate: ${new Date(inv.issued_date || inv.created_at).toLocaleDateString('en-IN')}\n\n` +
-      `Services:\n${items}\n\nTotal: ₹${Number(inv.total_amount).toFixed(2)} (incl. 5% tax)\nStatus: ${(inv.payment_status || 'pending').toUpperCase()}\n\nThank you for choosing KayaSparsha! 🌿`
+      `Services:\n${items}\n\nTotal: ₹${Number(inv.total_amount).toFixed(2)}\nStatus: ${(inv.payment_status || 'pending').toUpperCase()}\n\nThank you for choosing KayaSparsha! 🌿`
     );
     const phone = inv.patient_phone ? inv.patient_phone.replace(/\D/g, '').replace(/^0/, '91') : WA_NUMBER;
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
   };
 
-  const subtotal = invoiceItems.reduce((sum, item) => sum + item.total_price, 0);
-  const tax      = subtotal * 0.05;
-  const total    = subtotal + tax;
+  const subtotal  = invoiceItems.reduce((sum, item) => sum + item.total_price, 0);
+  const discount  = subtotal * (parseFloat(discountPercent) || 0) / 100;
+  const total     = subtotal - discount;
 
   const STATUS_BADGE = { paid: { bg: '#dcfce7', color: '#15803d' }, pending: { bg: '#fef9c3', color: '#92400e' }, partial: { bg: '#dbeafe', color: '#1d4ed8' } };
   const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
@@ -1588,7 +1684,16 @@ export function InvoiceGenerator({ user }) {
                   <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                     <td style={{ padding: '9px 12px', fontWeight: 500 }}>{item.description}</td>
                     <td style={{ padding: '9px 12px', textAlign: 'center' }}>{item.quantity}</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right' }}>₹{Number(item.unit_price).toFixed(2)}</td>
+                    <td style={{ padding: '9px 6px', textAlign: 'right' }}>
+                      <input
+                        type="number"
+                        value={item.unit_price}
+                        min="0"
+                        step="0.01"
+                        onChange={e => updateItemPrice(idx, e.target.value)}
+                        style={{ width: 90, padding: '4px 8px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 13, textAlign: 'right' }}
+                      />
+                    </td>
                     <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 600 }}>₹{Number(item.total_price).toFixed(2)}</td>
                     <td style={{ padding: '9px 12px', textAlign: 'center' }}>
                       <button onClick={() => removeItem(idx)} style={{ background: '#fef2f2', border: '1px solid #fca5a5', color: '#b91c1c', borderRadius: 4, padding: '3px 8px', cursor: 'pointer', fontSize: 13 }}>✕</button>
@@ -1622,12 +1727,27 @@ export function InvoiceGenerator({ user }) {
                     style={{ padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, width: '100%' }} />
                 </div>
               </div>
-              <div style={{ minWidth: 220 }}>
+              <div style={{ minWidth: 240 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 14 }}>
                   <span>Subtotal:</span><span>₹{subtotal.toFixed(2)}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 14, color: '#64748b' }}>
-                  <span>Tax (5%):</span><span>₹{tax.toFixed(2)}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', fontSize: 14, color: '#64748b' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    Discount
+                    <input
+                      type="number"
+                      value={discountPercent}
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      onChange={e => setDiscountPercent(e.target.value)}
+                      style={{ width: 54, padding: '2px 6px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 13, textAlign: 'right' }}
+                    />
+                    %:
+                  </span>
+                  <span style={{ color: discount > 0 ? '#b91c1c' : '#64748b' }}>
+                    {discount > 0 ? `−₹${discount.toFixed(2)}` : '₹0.00'}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0 0', fontSize: 18, fontWeight: 700, borderTop: '2px solid #1a3a2a', color: '#1a3a2a' }}>
                   <span>Total:</span><span>₹{total.toFixed(2)}</span>
@@ -2186,7 +2306,14 @@ export function AppointmentsPage({ user, setCurrentPage }) {
   const [filterDateTo, setFilterDateTo]     = useState('');
   const [filterService, setFilterService]   = useState('');
 
+  // Slot bookings
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [slotDate, setSlotDate]         = useState(todayStr);
+  const [slots, setSlots]               = useState([]);
+  const [slotsLoading, setSlotsLoading] = useState(true);
+
   useEffect(() => { fetchAppointments(); }, [activeTab]);
+  useEffect(() => { fetchSlots(); }, [slotDate]);
 
   const fetchAppointments = async () => {
     setLoading(true);
@@ -2197,6 +2324,16 @@ export function AppointmentsPage({ user, setCurrentPage }) {
       setAppointments(data.appointments || []);
     } catch (e) { console.error('Failed to load appointments', e); }
     finally { setLoading(false); }
+  };
+
+  const fetchSlots = async () => {
+    setSlotsLoading(true);
+    try {
+      const res  = await fetch(`${API_URL}/slots?date=${slotDate}`, { headers: getAuthHeader() });
+      const data = await res.json();
+      setSlots((data.slots || []).filter(s => s.status === 'booked'));
+    } catch (e) { console.error('Failed to load slots', e); }
+    finally { setSlotsLoading(false); }
   };
 
   const updateStatus = async (id, status) => {
@@ -2412,18 +2549,19 @@ export function AppointmentsPage({ user, setCurrentPage }) {
                           )}
                         </>
                       )}
-                      {/* Doctor / receptionist actions */}
+                      {/* Doctor/admin: case sheet + prescription */}
+                      {(user.role === 'doctor' || user.role === 'admin') && (
+                        <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
+                          className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>
+                          📋 Case Sheet
+                        </button>
+                      )}
+                      {/* All clinical roles: view prescription */}
                       {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
-                        <>
-                          <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
-                            className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>
-                            📋 Case Sheet
-                          </button>
-                          <button onClick={() => setCurrentPage && setCurrentPage('prescriptions')}
-                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
-                            💊 Prescription
-                          </button>
-                        </>
+                        <button onClick={() => setCurrentPage && setCurrentPage('prescriptions')}
+                          className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                          💊 Prescription
+                        </button>
                       )}
                     </div>
                   </td>
@@ -2438,6 +2576,76 @@ export function AppointmentsPage({ user, setCurrentPage }) {
         Total: {filteredAppointments.length} appointment{filteredAppointments.length !== 1 ? 's' : ''}
         {hasFilters && ` (filtered from ${appointments.length})`}
       </p>
+
+      {/* ── SLOT BOOKINGS SECTION ── */}
+      <div style={{ marginTop: 40 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>📅 Scheduled Slot Bookings</h3>
+            <p style={{ color: '#64748b', fontSize: 13, marginTop: 3 }}>Slots booked through the service scheduling system.</p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <label style={{ fontSize: 13, fontWeight: 600, color: '#374151' }}>Date:</label>
+            <input type="date" value={slotDate} onChange={e => setSlotDate(e.target.value)}
+              style={{ padding: '7px 10px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, color: '#1a1a1a', background: '#fff' }} />
+            <button className="btn" style={{ fontSize: 13 }} onClick={fetchSlots}>🔄</button>
+          </div>
+        </div>
+
+        {slotsLoading ? (
+          <p style={{ color: '#64748b' }}>Loading slots…</p>
+        ) : slots.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '32px 0', color: '#94a3b8', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+            <div style={{ fontSize: 36, marginBottom: 8 }}>🗓️</div>
+            <p style={{ fontSize: 14 }}>No booked slots for {new Date(slotDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}.</p>
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#f0fdf4' }}>
+                  {['Time', 'Service', 'Patient Name', 'Phone', 'Notes', 'Actions'].map(h => (
+                    <th key={h} style={{ padding: '9px 12px', fontWeight: 600, textAlign: 'left', fontSize: 13, whiteSpace: 'nowrap', color: '#166534' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {slots.map((slot, i) => (
+                  <tr key={slot.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#f9fffe' }}>
+                    <td style={{ padding: '9px 12px', fontWeight: 700, color: '#166534', whiteSpace: 'nowrap' }}>
+                      {slot.start_time || '—'}{slot.end_time ? ` – ${slot.end_time}` : ''}
+                    </td>
+                    <td style={{ padding: '9px 12px', fontWeight: 500 }}>{slot.service_name || slot.service || '—'}</td>
+                    <td style={{ padding: '9px 12px' }}>{slot.patient_name || slot.booked_by_name || '—'}</td>
+                    <td style={{ padding: '9px 12px' }}>
+                      {(slot.patient_phone || slot.booked_by_phone)
+                        ? <a href={`tel:${slot.patient_phone || slot.booked_by_phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{slot.patient_phone || slot.booked_by_phone}</a>
+                        : '—'}
+                    </td>
+                    <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{slot.notes || '—'}</td>
+                    <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {(user.role === 'doctor' || user.role === 'admin') && (
+                          <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
+                            className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>
+                            📋 Case Sheet
+                          </button>
+                        )}
+                        {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
+                          <button onClick={() => setCurrentPage && setCurrentPage('invoices')}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                            🧾 Invoice
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

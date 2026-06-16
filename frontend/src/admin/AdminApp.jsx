@@ -116,9 +116,9 @@ export default function AdminApp() {
         {currentPage === 'dashboard'    && <Dashboard user={user} setCurrentPage={goToPage} />}
         {currentPage === 'appointments' && <AppointmentsPage user={user} setCurrentPage={goToPage} />}
         {currentPage === 'register-patient' && <PatientRegistration user={user} />}
-        {currentPage === 'medical-form' && <MedicalForm user={user} />}
+        {currentPage === 'medical-form' && (user.role === 'doctor' || user.role === 'admin') && <MedicalForm user={user} />}
         {currentPage === 'prescriptions' && <PrescriptionView user={user} />}
-        {currentPage === 'invoices' && <InvoiceGenerator user={user} />}
+        {currentPage === 'invoices' && (user.role === 'doctor' || user.role === 'receptionist' || user.role === 'admin') && <InvoiceGenerator user={user} />}
         {currentPage === 'services' && user.role === 'admin' && <ServiceManagement user={user} />}
         {currentPage === 'reports' && user.role === 'admin' && <ReportsPage user={user} />}
         {currentPage === 'users' && user.role === 'admin' && <UserManagement user={user} />}

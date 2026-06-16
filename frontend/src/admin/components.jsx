@@ -133,12 +133,12 @@ function printPrescription(rx, patient) {
     <div>
       <div class="clinic-name">🌿 KayaSparsha Ayurvedic Clinic</div>
       <div class="clinic-tagline">Authentic Panchakarma & Ayurvedic Wellness Centre</div>
-      <div style="font-size:11px;color:#555;margin-top:4px;">Kengeri, Bangalore — www.kayasparsha.com</div>
+      <div style="font-size:11px;color:#555;margin-top:4px;">Kengeri, Bangalore — www.kayasparshaclinic.com</div>
     </div>
     <div class="clinic-contact">
       📞 +91 9606209376<br/>
       ✉ support@kayasparsha.com<br/>
-      Reg. No: AYUSH/KA/XXXX
+      Reg. No: 33433
     </div>
   </div>
 
@@ -157,6 +157,16 @@ function printPrescription(rx, patient) {
   </div>
 
   <div class="rx-symbol">℞</div>
+
+  ${rx.diagnosis ? `<div class="section">
+    <div class="section-title">Diagnosis</div>
+    <div class="diag-box">${rx.diagnosis}</div>
+  </div>` : ''}
+
+  ${rx.treatment_notes ? `<div class="section">
+    <div class="section-title">Treatment Plan</div>
+    <div class="advice-text">${rx.treatment_notes}</div>
+  </div>` : ''}
 
   ${meds.length > 0 ? `<div class="section">
     <div class="section-title">Oral Medications</div>
@@ -186,7 +196,7 @@ function printPrescription(rx, patient) {
   <div class="signature-area">
     <div class="signature-box">
       <div style="height:50px;"></div>
-      <div class="signature-line">Dr. ${rx.doctor_name || '_______________'}<br/><span style="font-weight:400;font-size:11px;">BAMS, Ayurvedic Physician</span></div>
+      <div class="signature-line">Dr. Shruthi Shetty<br/><span style="font-weight:400;font-size:11px;">B.A.M.S, MD · Ayurvedic Physician</span><br/><span style="font-weight:400;font-size:10px;color:#555;">Reg. No: 33433</span></div>
     </div>
   </div>
 
@@ -890,11 +900,6 @@ export function MedicalForm({ user }) {
     current_medications: '', examination_findings: '', diagnosis: '',
     treatment_notes: '', is_follow_up: false,
   };
-  const emptyRxForm = {
-    oral_medications: '', panchakarma_therapies: '', duration_days: '',
-    dietary_advice: '', lifestyle_advice: '', precautions: '',
-  };
-
   const [patients, setPatients]               = useState([]);
   const [patientsLoading, setPatientsLoading] = useState(true);
   const [selectedDbId, setSelectedDbId]       = useState('');
@@ -906,11 +911,13 @@ export function MedicalForm({ user }) {
   const [loading, setLoading]     = useState(false);
   const [message, setMessage]     = useState({ text: '', type: '' });
 
-  // Prescription step
-  const [savedRecord, setSavedRecord] = useState(null); // after medical form saved
-  const [rxForm, setRxForm]           = useState(emptyRxForm);
-  const [rxLoading, setRxLoading]     = useState(false);
-  const [savedRx, setSavedRx]         = useState(null); // after prescription saved
+  // Previous records — shown when patient is selected for follow-up awareness
+  const [prevRecords, setPrevRecords]               = useState([]);
+  const [prevRecordsLoading, setPrevRecordsLoading] = useState(false);
+
+  // After save
+  const [savedRecord, setSavedRecord] = useState(null);
+  const [savedRx, setSavedRx]         = useState(null);
 
   useEffect(() => { fetchPatients(); }, []);
 
@@ -924,6 +931,20 @@ export function MedicalForm({ user }) {
     finally { setPatientsLoading(false); }
   };
 
+  const fetchPrevRecords = async (dbId) => {
+    if (!dbId) { setPrevRecords([]); return; }
+    setPrevRecordsLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/medical-records/patient/${dbId}`, { headers: getAuthHeader() });
+      const d = await res.json();
+      const recs = d.records || [];
+      setPrevRecords(recs);
+      // Auto-mark as follow-up if patient has been seen before
+      setFormData(prev => ({ ...prev, is_follow_up: recs.length > 0 }));
+    } catch (e) { console.error(e); setPrevRecords([]); }
+    finally { setPrevRecordsLoading(false); }
+  };
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
@@ -934,92 +955,76 @@ export function MedicalForm({ user }) {
     setTimeout(() => setMessage({ text: '', type: '' }), 6000);
   };
 
+  const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!selectedDbId) { showMsg('Please select a patient.', 'error'); return; }
     setLoading(true);
     try {
+      // 1. Save case sheet (medical record)
       const res = await fetch(`${API_URL}/medical-records`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify({ patient_id: parseInt(selectedDbId), ...formData })
       });
       const data = await res.json();
-      if (res.ok) {
-        // Also update patient age/sex if doctor filled them in
-        const ageVal = patientAge ? parseInt(patientAge) : null;
-        const sexVal = patientSex || null;
-        if (ageVal || sexVal) {
-          const updates = {};
-          if (ageVal) updates.age = ageVal;
-          if (sexVal) updates.sex = sexVal;
-          try {
-            await fetch(`${API_URL}/patients/${selectedDbId}`, {
-              method: 'PUT',
-              headers: getAuthHeader(),
-              body: JSON.stringify(updates)
-            });
-            setSelectedInfo(prev => prev ? { ...prev, ...updates } : prev);
-          } catch (_) {}
-        }
-        showMsg(`Case sheet saved for ${selectedInfo?.name || 'patient'}! Now generate the prescription below.`);
-        setSavedRecord(data.record);
-        setFormData(emptyMedForm);
-      } else {
-        showMsg(data.message || 'Failed to save medical record.', 'error');
+      if (!res.ok) {
+        showMsg(data.message || 'Failed to save case sheet.', 'error');
+        return;
       }
+
+      // Update patient age/sex if provided
+      const ageVal = patientAge ? parseInt(patientAge) : null;
+      const sexVal = patientSex || null;
+      if (ageVal || sexVal) {
+        const updates = {};
+        if (ageVal) updates.age = ageVal;
+        if (sexVal) updates.sex = sexVal;
+        try {
+          await fetch(`${API_URL}/patients/${selectedDbId}`, {
+            method: 'PUT',
+            headers: getAuthHeader(),
+            body: JSON.stringify(updates)
+          });
+          setSelectedInfo(prev => prev ? { ...prev, ...updates } : prev);
+        } catch (_) {}
+      }
+
+      const savedRec = data.record;
+      setSavedRecord(savedRec);
+
+      // 2. Auto-create prescription from treatment plan / notes
+      const treatmentLines = (formData.treatment_notes || '').split('\n').map(s => s.trim()).filter(Boolean);
+      const rxRes = await fetch(`${API_URL}/prescriptions`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: JSON.stringify({
+          patient_id: savedRec.patient_id,
+          medical_record_id: savedRec.id,
+          panchakarma_therapies: treatmentLines.length > 0 ? treatmentLines : [],
+          oral_medications: [],
+        })
+      });
+      const rxData = await rxRes.json();
+      if (rxRes.ok) {
+        setSavedRx({
+          ...rxData.prescription,
+          diagnosis: formData.diagnosis,
+          chief_complaint: formData.chief_complaint,
+          treatment_notes: formData.treatment_notes,
+        });
+        showMsg(`✅ Case sheet & prescription saved for ${selectedInfo?.name || 'patient'}!`);
+      } else {
+        // Case sheet saved — prescription failed; still show success but note the error
+        setSavedRx({ prescription_id: null, patient_id: savedRec.patient_id });
+        showMsg(`Case sheet saved. Prescription error: ${rxData.message || 'try again from Prescriptions tab'}`, 'error');
+      }
+      setFormData(emptyMedForm);
     } catch (err) {
       showMsg('Network error. Please try again.', 'error');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleRxChange = (e) => {
-    const { name, value } = e.target;
-    setRxForm(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleSaveRx = async (e) => {
-    e.preventDefault();
-    if (!savedRecord) return;
-    setRxLoading(true);
-    try {
-      // Convert multiline text to arrays
-      const oralMeds = rxForm.oral_medications.split('\n').map(s => s.trim()).filter(Boolean);
-      const therapies = rxForm.panchakarma_therapies.split('\n').map(s => s.trim()).filter(Boolean);
-
-      const res = await fetch(`${API_URL}/prescriptions`, {
-        method: 'POST',
-        headers: getAuthHeader(),
-        body: JSON.stringify({
-          patient_id: savedRecord.patient_id,
-          medical_record_id: savedRecord.id,
-          oral_medications: oralMeds,
-          panchakarma_therapies: therapies,
-          duration_days: rxForm.duration_days ? parseInt(rxForm.duration_days) : null,
-          dietary_advice: rxForm.dietary_advice,
-          lifestyle_advice: rxForm.lifestyle_advice,
-          precautions: rxForm.precautions,
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        showMsg('Prescription saved successfully!');
-        const rxData = {
-          ...data.prescription,
-          diagnosis: formData.diagnosis || savedRecord.diagnosis,
-          chief_complaint: savedRecord.chief_complaint,
-        };
-        setSavedRx(rxData);
-        setRxForm(emptyRxForm);
-      } else {
-        showMsg(data.message || 'Failed to save prescription.', 'error');
-      }
-    } catch (err) {
-      showMsg('Network error. Please try again.', 'error');
-    } finally {
-      setRxLoading(false);
     }
   };
 
@@ -1035,14 +1040,15 @@ export function MedicalForm({ user }) {
     setSelectedInfo(null);
     setPatientAge('');
     setPatientSex('');
-    setRxForm(emptyRxForm);
+    setFormData(emptyMedForm);
+    setPrevRecords([]);
   };
 
   return (
     <div className="page-container" style={{ maxWidth: 900 }}>
       <h2 style={{ marginBottom: 6 }}>Case Sheet &amp; Prescription</h2>
       <p style={{ color: '#64748b', fontSize: 13, marginBottom: 24 }}>
-        Select a patient → fill clinical details → save → generate prescription → print/download.
+        Select a patient → fill clinical details → save. Prescription is generated automatically.
       </p>
 
       {message.text && (
@@ -1051,11 +1057,11 @@ export function MedicalForm({ user }) {
         </div>
       )}
 
-      {/* ── STEP 1: Medical Form ── */}
-      {!savedRecord && (
+      {/* ── Case Sheet Form ── */}
+      {!savedRx && (
         <form onSubmit={handleSubmit} className="medical-form">
           <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 24 }}>
-            <h3 style={{ margin: '0 0 16px', color: '#1e293b', fontSize: 16 }}>Step 1 — Select Patient & Fill Medical Details</h3>
+            <h3 style={{ margin: '0 0 16px', color: '#1e293b', fontSize: 16 }}>Select Patient</h3>
 
             {patientsLoading ? (
               <p style={{ color: '#64748b', fontSize: 13 }}>Loading patient list…</p>
@@ -1071,10 +1077,41 @@ export function MedicalForm({ user }) {
                     setSelectedInfo(pat);
                     setPatientAge(pat?.age || '');
                     setPatientSex(pat?.sex || '');
+                    fetchPrevRecords(dbId);
                   }}
                   required
                   label="Select Patient *"
                 />
+
+                {/* Previous visit summary — shown once records are fetched */}
+                {selectedDbId && prevRecordsLoading && (
+                  <p style={{ fontSize: 13, color: '#64748b', marginTop: 10 }}>⏳ Loading visit history…</p>
+                )}
+                {selectedDbId && !prevRecordsLoading && prevRecords.length > 0 && (
+                  <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8, padding: '12px 16px', marginTop: 12 }}>
+                    <strong style={{ color: '#92400e', fontSize: 13 }}>🔄 Returning Patient</strong>
+                    <span style={{ color: '#78350f', fontSize: 13 }}> — {prevRecords.length} previous visit{prevRecords.length !== 1 ? 's' : ''} on record</span>
+                    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      {prevRecords.slice(0, 3).map((r) => (
+                        <div key={r.id} style={{ fontSize: 12, color: '#92400e', paddingLeft: 8, borderLeft: '3px solid #fcd34d' }}>
+                          <strong>{fmtDate(r.visit_date)}</strong>
+                          {r.is_follow_up ? ' (Follow-up)' : ' (Initial)'} — {r.diagnosis}
+                        </div>
+                      ))}
+                      {prevRecords.length > 3 && (
+                        <div style={{ fontSize: 12, color: '#92400e', fontStyle: 'italic' }}>
+                          + {prevRecords.length - 3} more — see Patient History tab for full details
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {selectedDbId && !prevRecordsLoading && prevRecords.length === 0 && (
+                  <div style={{ fontSize: 13, color: '#15803d', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 6, padding: '8px 12px', marginTop: 10 }}>
+                    ✨ First visit — no previous records for this patient.
+                  </div>
+                )}
+
                 {selectedDbId && (
                   <div className="form-row" style={{ marginTop: 12 }}>
                     <div className="form-group">
@@ -1136,9 +1173,15 @@ export function MedicalForm({ user }) {
           </div>
 
           <div className="form-group">
-            <label>Treatment Plan / Notes</label>
+            <label>
+              Treatment Plan / Notes
+              <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12, marginLeft: 6 }}>
+                — each line becomes a treatment item on the prescription
+              </span>
+            </label>
             <textarea name="treatment_notes" value={formData.treatment_notes} onChange={handleChange}
-              placeholder="Therapies prescribed, oils to use, duration, lifestyle guidance" rows="4" />
+              placeholder={"Abhyanga – 45 mins, daily for 7 days\nShirodhara – 30 mins, 3×/week\nTriphala Churna – 5g twice daily\nAvoid cold foods and beverages"}
+              rows="6" />
           </div>
 
           <div className="form-group checkbox" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1147,98 +1190,33 @@ export function MedicalForm({ user }) {
           </div>
 
           <button type="submit" disabled={loading || !selectedDbId} className="btn btn-primary" style={{ marginTop: 8 }}>
-            {loading ? 'Saving…' : '💾 Save Medical Record → Proceed to Prescription'}
+            {loading ? 'Saving…' : '💾 Save Case Sheet & Generate Prescription'}
           </button>
         </form>
       )}
 
-      {/* ── STEP 2: Prescription Form ── */}
-      {savedRecord && !savedRx && (
-        <div>
-          <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '14px 18px', marginBottom: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 22 }}>✅</span>
-            <div>
-              <strong style={{ color: '#15803d' }}>Medical record saved!</strong>
-              <div style={{ color: '#166534', fontSize: 13, marginTop: 2 }}>
-                Record ID: <strong>#{savedRecord.id}</strong> for patient <strong>{selectedInfo?.name}</strong>.
-                Now fill the prescription below.
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleSaveRx}>
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '16px 20px', marginBottom: 16 }}>
-              <h3 style={{ margin: '0 0 16px', color: '#1e293b', fontSize: 16 }}>Step 2 — Generate Prescription</h3>
-
-              <div className="form-group">
-                <label>Oral Medications <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>(one per line: Medicine – Dose – Frequency – Duration)</span></label>
-                <textarea name="oral_medications" value={rxForm.oral_medications} onChange={handleRxChange}
-                  placeholder={"Triphala Churna – 5g – Twice daily – 30 days\nAshwagandha – 2 capsules – Once at bedtime – 60 days"}
-                  rows="5" style={{ fontFamily: 'monospace', fontSize: 13 }} />
-              </div>
-
-              <div className="form-group">
-                <label>Panchakarma / Therapies <span style={{ fontWeight: 400, color: '#64748b', fontSize: 12 }}>(one per line: Therapy – Duration)</span></label>
-                <textarea name="panchakarma_therapies" value={rxForm.panchakarma_therapies} onChange={handleRxChange}
-                  placeholder={"Abhyanga – 45 mins, daily for 7 days\nShirodhara – 30 mins, 3 times a week"}
-                  rows="4" style={{ fontFamily: 'monospace', fontSize: 13 }} />
-              </div>
-
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Duration (days)</label>
-                  <input type="number" name="duration_days" value={rxForm.duration_days} onChange={handleRxChange}
-                    placeholder="e.g. 30" min="1" max="365" />
-                </div>
-              </div>
-
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Dietary Advice</label>
-                  <textarea name="dietary_advice" value={rxForm.dietary_advice} onChange={handleRxChange}
-                    placeholder="Food to eat, food to avoid, eating timings…" rows="3" />
-                </div>
-                <div className="form-group">
-                  <label>Lifestyle Advice</label>
-                  <textarea name="lifestyle_advice" value={rxForm.lifestyle_advice} onChange={handleRxChange}
-                    placeholder="Sleep schedule, yoga, exercise, stress management…" rows="3" />
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label>Precautions</label>
-                <textarea name="precautions" value={rxForm.precautions} onChange={handleRxChange}
-                  placeholder="Things to avoid, warning signs to watch for…" rows="3" />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <button type="submit" disabled={rxLoading} className="btn btn-primary">
-                {rxLoading ? 'Saving Prescription…' : '💊 Save Prescription'}
-              </button>
-              <button type="button" className="btn" onClick={handleStartNew}>
-                ← Start New Patient
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* ── STEP 3: Print / Done ── */}
+      {/* ── Success: Print ── */}
       {savedRx && (
-        <div style={{ background: '#f0fdf4', border: '2px solid #86efac', borderRadius: 10, padding: '24px', textAlign: 'center' }}>
-          <div style={{ fontSize: 48, marginBottom: 12 }}>💊</div>
-          <h3 style={{ color: '#15803d', marginBottom: 6 }}>Prescription Saved!</h3>
-          <p style={{ color: '#166534', marginBottom: 8, fontSize: 14 }}>
-            Rx ID: <strong>{savedRx.prescription_id}</strong> for <strong>{selectedInfo?.name}</strong>
+        <div style={{ background: '#f0fdf4', border: '2px solid #86efac', borderRadius: 10, padding: '28px 24px', textAlign: 'center' }}>
+          <div style={{ fontSize: 52, marginBottom: 12 }}>✅</div>
+          <h3 style={{ color: '#15803d', marginBottom: 6 }}>Case Sheet &amp; Prescription Saved!</h3>
+          <p style={{ color: '#166534', marginBottom: 4, fontSize: 14 }}>
+            Patient: <strong>{selectedInfo?.name}</strong>
           </p>
+          {savedRx.prescription_id && (
+            <p style={{ color: '#166534', marginBottom: 16, fontSize: 13 }}>
+              Prescription ID: <strong>{savedRx.prescription_id}</strong>
+            </p>
+          )}
           <p style={{ color: '#555', fontSize: 13, marginBottom: 20 }}>
-            The prescription is now visible in the Prescriptions tab for the receptionist to print.
+            The prescription is also visible in the Prescriptions tab.
           </p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button className="btn btn-primary" onClick={handlePrintRx}>
-              🖨️ Print / Download PDF
-            </button>
+            {savedRx.prescription_id && (
+              <button className="btn btn-primary" onClick={handlePrintRx}>
+                🖨️ Print Prescription
+              </button>
+            )}
             <button className="btn" onClick={handleStartNew}>
               ➕ New Consultation
             </button>
@@ -2571,7 +2549,7 @@ export function PatientHistory({ user }) {
     setExpandedRec(null);
     try {
       const [mrRes, rxRes] = await Promise.all([
-        fetch(`${API_URL}/patients/${dbId}/medical-records`, { headers: getAuthHeader() }),
+        fetch(`${API_URL}/medical-records/patient/${dbId}`, { headers: getAuthHeader() }),
         fetch(`${API_URL}/prescriptions?patient_id=${dbId}`, { headers: getAuthHeader() }),
       ]);
       const mrData = await mrRes.json();

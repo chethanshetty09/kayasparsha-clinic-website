@@ -253,6 +253,7 @@ class Prescription(db.Model):
             'follow_up_days': self.duration_days,
             'chief_complaint': self.medical_record.chief_complaint if self.medical_record else None,
             'diagnosis': self.medical_record.diagnosis if self.medical_record else None,
+            'treatment_notes': self.medical_record.treatment_notes if self.medical_record else None,
             'pdf_generated': self.pdf_generated,
             'created_at': self.created_at.isoformat()
         }

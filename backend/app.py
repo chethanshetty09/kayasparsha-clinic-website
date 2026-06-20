@@ -1418,10 +1418,21 @@ def update_slot(slot_id):
     role   = request.user_role
     status = data.get('status', slot.status)
 
-    # Edit mode: update any field without changing status
+    # Edit mode: update any field without changing status (includes rescheduling)
     if data.get('edit'):
         if role not in ('admin', 'receptionist', 'doctor'):
             return jsonify({'message': 'Insufficient permissions to edit a slot'}), 403
+        # Reschedule: check the new date/time isn't already booked by another slot
+        new_date      = data.get('date', slot.date)
+        new_time      = data.get('time_start', slot.time_start)
+        if new_date != slot.date or new_time != slot.time_start:
+            conflict = ServiceSlot.query.filter_by(
+                date=new_date, time_start=new_time
+            ).filter(ServiceSlot.id != slot_id).first()
+            if conflict and conflict.status == 'booked':
+                return jsonify({'message': f'Slot at {new_time} on {new_date} is already booked by another patient'}), 409
+            slot.date       = new_date
+            slot.time_start = new_time
         if 'service_id' in data:
             slot.service_id = data['service_id']
         if 'patient_id' in data:

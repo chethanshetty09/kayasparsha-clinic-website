@@ -2315,6 +2315,12 @@ export function AppointmentsPage({ user, setCurrentPage }) {
   const [slots, setSlots]               = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(true);
 
+  // Slot reschedule modal
+  const [rescheduleTarget, setRescheduleTarget] = useState(null); // slot object
+  const [rsDate, setRsDate]                     = useState('');
+  const [rsTime, setRsTime]                     = useState('');
+  const [rsLoading, setRsLoading]               = useState(false);
+
   useEffect(() => { fetchAppointments(); }, [activeTab]);
   useEffect(() => { fetchSlots(); }, [slotDate]);
 
@@ -2337,6 +2343,45 @@ export function AppointmentsPage({ user, setCurrentPage }) {
       setSlots((data.slots || []).filter(s => s.status === 'booked'));
     } catch (e) { console.error('Failed to load slots', e); }
     finally { setSlotsLoading(false); }
+  };
+
+  const openReschedule = (slot) => {
+    setRescheduleTarget(slot);
+    setRsDate(slot.date);
+    setRsTime(slot.time_start);
+  };
+
+  const handleReschedule = async () => {
+    if (!rescheduleTarget) return;
+    setRsLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/slots/${rescheduleTarget.id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify({ edit: true, date: rsDate, time_start: rsTime }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        showMsg(`Slot rescheduled to ${rsDate} at ${rsTime}`);
+        setRescheduleTarget(null);
+        fetchSlots();
+      } else {
+        showMsg(d.message || 'Failed to reschedule.', 'error');
+      }
+    } catch { showMsg('Network error.', 'error'); }
+    finally { setRsLoading(false); }
+  };
+
+  const handleReleaseSlot = async (slot) => {
+    if (!window.confirm(`Release booking for ${slot.patient_name} at ${slot.time_start}? This frees the slot.`)) return;
+    try {
+      const res = await fetch(`${API_URL}/slots/${slot.id}`, {
+        method: 'DELETE',
+        headers: getAuthHeader(),
+      });
+      if (res.ok) { showMsg('Slot released successfully.'); fetchSlots(); }
+      else { const d = await res.json(); showMsg(d.message || 'Failed to release.', 'error'); }
+    } catch { showMsg('Network error.', 'error'); }
   };
 
   const updateStatus = async (id, status) => {
@@ -2616,18 +2661,39 @@ export function AppointmentsPage({ user, setCurrentPage }) {
                 {slots.map((slot, i) => (
                   <tr key={slot.id} style={{ borderBottom: '1px solid #f1f5f9', background: i % 2 === 0 ? '#fff' : '#f9fffe' }}>
                     <td style={{ padding: '9px 12px', fontWeight: 700, color: '#166534', whiteSpace: 'nowrap' }}>
-                      {slot.start_time || '—'}{slot.end_time ? ` – ${slot.end_time}` : ''}
+                      {slot.time_start || '—'}
                     </td>
-                    <td style={{ padding: '9px 12px', fontWeight: 500 }}>{slot.service_name || slot.service || '—'}</td>
-                    <td style={{ padding: '9px 12px' }}>{slot.patient_name || slot.booked_by_name || '—'}</td>
+                    <td style={{ padding: '9px 12px', fontWeight: 500 }}>
+                      {slot.service_name || '—'}
+                      {(slot.additional_service_names || []).length > 0 && (
+                        <div style={{ fontSize: 11, color: '#6366f1', marginTop: 2 }}>
+                          +{slot.additional_service_names.join(', ')}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: '9px 12px' }}>{slot.patient_name || '—'}</td>
                     <td style={{ padding: '9px 12px' }}>
-                      {(slot.patient_phone || slot.booked_by_phone)
-                        ? <a href={`tel:${slot.patient_phone || slot.booked_by_phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{slot.patient_phone || slot.booked_by_phone}</a>
+                      {slot.patient_phone
+                        ? <a href={`tel:${slot.patient_phone}`} style={{ color: '#0891b2', textDecoration: 'none' }}>{slot.patient_phone}</a>
                         : '—'}
                     </td>
-                    <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{slot.notes || '—'}</td>
+                    <td style={{ padding: '9px 12px', color: '#64748b', fontSize: 13, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{slot.notes || '—'}</td>
                     <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {/* Reschedule */}
+                        {(user.role === 'doctor' || user.role === 'admin' || user.role === 'receptionist') && (
+                          <button onClick={() => openReschedule(slot)}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fef9c3', color: '#92400e', border: '1px solid #fcd34d' }}>
+                            📅 Reschedule
+                          </button>
+                        )}
+                        {/* Release / delete booking */}
+                        {(user.role === 'admin' || user.role === 'receptionist') && (
+                          <button onClick={() => handleReleaseSlot(slot)}
+                            className="btn" style={{ fontSize: 11, padding: '4px 8px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fca5a5' }}>
+                            🗑 Release
+                          </button>
+                        )}
                         {(user.role === 'doctor' || user.role === 'admin') && (
                           <button onClick={() => setCurrentPage && setCurrentPage('medical-form')}
                             className="btn btn-primary" style={{ fontSize: 11, padding: '4px 8px' }}>
@@ -2649,6 +2715,60 @@ export function AppointmentsPage({ user, setCurrentPage }) {
           </div>
         )}
       </div>
+
+      {/* ── Reschedule modal (AppointmentsPage) ── */}
+      {rescheduleTarget && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1000,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={e => { if (e.target === e.currentTarget) setRescheduleTarget(null); }}>
+          <div style={{ background: '#fff', borderRadius: 14, padding: '28px 28px 24px',
+            maxWidth: 420, width: '100%', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' }}>
+            <h3 style={{ color: '#0f172a', fontSize: 18, marginBottom: 4 }}>📅 Reschedule Slot</h3>
+            <p style={{ color: '#64748b', fontSize: 13, marginBottom: 20 }}>
+              Patient: <strong>{rescheduleTarget.patient_name}</strong> · Currently: <strong>{rescheduleTarget.date} at {rescheduleTarget.time_start}</strong>
+            </p>
+
+            <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 140 }}>
+                <label style={{ fontSize: 13, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 5 }}>New Date</label>
+                <input type="date" value={rsDate} onChange={e => setRsDate(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff', boxSizing: 'border-box' }} />
+              </div>
+              <div style={{ flex: 1, minWidth: 120 }}>
+                <label style={{ fontSize: 13, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 5 }}>New Time</label>
+                <select value={rsTime} onChange={e => setRsTime(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff' }}>
+                  {Array.from({ length: 24 }, (_, i) => {
+                    const h = Math.floor(i / 2) + 8;
+                    const m = i % 2 === 0 ? '00' : '30';
+                    if (h >= 20) return null;
+                    const t = `${String(h).padStart(2,'0')}:${m}`;
+                    return <option key={t} value={t}>{t}</option>;
+                  })}
+                </select>
+              </div>
+            </div>
+
+            {(rsDate !== rescheduleTarget.date || rsTime !== rescheduleTarget.time_start) && (
+              <div style={{ background: '#fef9c3', border: '1px solid #fcd34d', borderRadius: 6, padding: '8px 12px', marginBottom: 16, fontSize: 13, color: '#92400e' }}>
+                ⚠️ Moving from <strong>{rescheduleTarget.date} {rescheduleTarget.time_start}</strong> → <strong>{rsDate} {rsTime}</strong>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button onClick={handleReschedule} disabled={rsLoading}
+                style={{ padding: '10px 22px', background: rsLoading ? '#94a3b8' : '#2C5F2D',
+                  color: '#fff', border: 'none', borderRadius: 6, cursor: rsLoading ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: 14 }}>
+                {rsLoading ? 'Saving…' : '✅ Confirm Reschedule'}
+              </button>
+              <button onClick={() => setRescheduleTarget(null)}
+                style={{ padding: '10px 18px', background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 14 }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2938,6 +3058,8 @@ export function SlotScheduler({ user }) {
   const [activeSlot, setActiveSlot]     = useState(null);
   const [editMode, setEditMode]         = useState(false);  // false = view, true = editing existing slot
   const [bookForm, setBookForm]         = useState({ patient_id: '', service_id: '', notes: '' });
+  const [rescheduleDate, setRescheduleDate] = useState('');  // for rescheduling in edit mode
+  const [rescheduleTime, setRescheduleTime] = useState('');
   const [extraServices, setExtraServices] = useState([]);  // additional service chips
   const [extraPickValue, setExtraPickValue] = useState('');
   const [bookLoading, setBookLoading]   = useState(false);
@@ -2992,6 +3114,8 @@ export function SlotScheduler({ user }) {
       service_id: String(activeSlot.service_id || ''),
       notes:      activeSlot.notes || '',
     });
+    setRescheduleDate(activeSlot.date || selectedDate);
+    setRescheduleTime(activeSlot.time_start || activeTime);
     // Populate additional services chips from existing slot
     const extras = (activeSlot.additional_service_ids || []).map(id => {
       const svc = services.find(s => s.id === id);
@@ -3031,6 +3155,8 @@ export function SlotScheduler({ user }) {
     try {
       const body = {
         edit:                true,
+        date:                rescheduleDate || activeSlot.date,
+        time_start:          rescheduleTime || activeSlot.time_start,
         service_id:          bookForm.service_id ? parseInt(bookForm.service_id) : null,
         additional_services: extraServices.map(e => e.id),
         patient_id:          bookForm.patient_id ? parseInt(bookForm.patient_id) : activeSlot.patient_id,
@@ -3066,6 +3192,8 @@ export function SlotScheduler({ user }) {
     setEditMode(false);
     setExtraServices([]);
     setExtraPickValue('');
+    setRescheduleDate('');
+    setRescheduleTime('');
   };
 
   const bookedCount    = bookings.filter(b => b.status === 'booked').length;
@@ -3273,6 +3401,33 @@ export function SlotScheduler({ user }) {
                     <p style={{ color: '#64748b', fontSize: 13 }}>{selectedDate}</p>
                   </div>
                   <span style={{ background: '#fef9c3', color: '#92400e', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600 }}>Editing</span>
+                </div>
+
+                {/* ── Reschedule section ── */}
+                <div style={{ background: '#fef9c3', border: '1px solid #fcd34d', borderRadius: 8, padding: '12px 14px', marginBottom: 16 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#92400e', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>
+                    📅 Reschedule To
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>Date</label>
+                      <input type="date" value={rescheduleDate}
+                        onChange={e => setRescheduleDate(e.target.value)}
+                        style={{ width: '100%', padding: '8px 10px', border: '1px solid #fcd34d', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff', boxSizing: 'border-box' }} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 120 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: '#334155', display: 'block', marginBottom: 4 }}>Time</label>
+                      <select value={rescheduleTime} onChange={e => setRescheduleTime(e.target.value)}
+                        style={{ width: '100%', padding: '8px 10px', border: '1px solid #fcd34d', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff' }}>
+                        {DAY_GRID.map(t => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  {(rescheduleDate !== activeSlot.date || rescheduleTime !== activeSlot.time_start) && (
+                    <div style={{ marginTop: 8, fontSize: 12, color: '#b45309' }}>
+                      ⚠️ Will move from <strong>{activeSlot.date} {activeSlot.time_start}</strong> → <strong>{rescheduleDate} {rescheduleTime}</strong>
+                    </div>
+                  )}
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 14 }}>

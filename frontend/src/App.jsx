@@ -13,8 +13,8 @@
  *   /admin/*     → Private clinic software (JWT-protected React app)
  */
 
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 
 // Public site
 import PublicLayout from './public/PublicLayout';
@@ -31,9 +31,31 @@ import NotFound from './public/pages/NotFound';
 // Admin (clinic software)
 import AdminApp from './admin/AdminApp';
 
+/**
+ * PageTracker — fires a GA4 page_view event on every public route change.
+ * Must live inside <BrowserRouter> so useLocation() works.
+ * Admin routes (/admin/*) are excluded to keep patient data off Google's servers.
+ */
+function PageTracker() {
+  const location = useLocation();
+  useEffect(() => {
+    // Skip if GA hasn't loaded (ad-blocker, or REACT_APP_GA_MEASUREMENT_ID not set)
+    if (typeof window.gtag !== 'function') return;
+    // Don't track private clinic software pages
+    if (location.pathname.startsWith('/admin')) return;
+    window.gtag('event', 'page_view', {
+      page_path:     location.pathname + location.search,
+      page_title:    document.title,
+      page_location: window.location.href,
+    });
+  }, [location.pathname, location.search]);
+  return null;
+}
+
 function App() {
   return (
     <BrowserRouter>
+      <PageTracker />
       <Routes>
         {/* Public marketing site */}
         <Route element={<PublicLayout />}>

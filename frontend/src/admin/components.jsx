@@ -406,8 +406,8 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
         <button onClick={() => setCurrentPage('dashboard')} className="nav-btn">Dashboard</button>
         <button onClick={() => setCurrentPage('appointments')} className="nav-btn">📅 Appointments</button>
 
-        {(user.role === 'receptionist' || user.role === 'admin') && (
-          <button onClick={() => setCurrentPage('register-patient')} className="nav-btn">Register Patient</button>
+        {(user.role === 'receptionist' || user.role === 'admin' || user.role === 'doctor') && (
+          <button onClick={() => setCurrentPage('register-patient')} className="nav-btn">👤 Register Patient</button>
         )}
 
         {/* Case Sheet: doctor and admin only — receptionist cannot create case sheets */}
@@ -432,9 +432,12 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
         {/* Slots visible to all roles */}
         <button onClick={() => setCurrentPage('slots')} className="nav-btn">🗓 Slots</button>
 
+        {(user.role === 'admin' || user.role === 'doctor') && (
+          <button onClick={() => setCurrentPage('services')} className="nav-btn">🏥 Services</button>
+        )}
+
         {user.role === 'admin' && (
           <>
-            <button onClick={() => setCurrentPage('services')} className="nav-btn">Services</button>
             <button onClick={() => setCurrentPage('reports')} className="nav-btn">Reports</button>
             <button onClick={() => setCurrentPage('users')} className="nav-btn">👥 Users</button>
           </>
@@ -2924,17 +2927,20 @@ const DAY_GRID = (() => {
 export function SlotScheduler({ user }) {
   const today = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState(today);
-  const [bookings, setBookings]         = useState([]);   // DB records for this date
+  const [bookings, setBookings]         = useState([]);
   const [services, setServices]         = useState([]);
   const [patients, setPatients]         = useState([]);
   const [loading, setLoading]           = useState(false);
   const [message, setMessage]           = useState({ text: '', type: '' });
 
   // Modal state
-  const [activeTime, setActiveTime]   = useState(null);   // '09:00' etc.
-  const [activeSlot, setActiveSlot]   = useState(null);   // existing DB record or null
-  const [bookForm, setBookForm]       = useState({ patient_id: '', service_id: '', notes: '' });
-  const [bookLoading, setBookLoading] = useState(false);
+  const [activeTime, setActiveTime]     = useState(null);
+  const [activeSlot, setActiveSlot]     = useState(null);
+  const [editMode, setEditMode]         = useState(false);  // false = view, true = editing existing slot
+  const [bookForm, setBookForm]         = useState({ patient_id: '', service_id: '', notes: '' });
+  const [extraServices, setExtraServices] = useState([]);  // additional service chips
+  const [extraPickValue, setExtraPickValue] = useState('');
+  const [bookLoading, setBookLoading]   = useState(false);
 
   useEffect(() => { fetchAll(); }, [selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2958,11 +2964,42 @@ export function SlotScheduler({ user }) {
     setTimeout(() => setMessage({ text: '', type: '' }), 4000);
   };
 
+  const addExtraService = (svcId) => {
+    if (!svcId) return;
+    const svc = services.find(s => String(s.id) === String(svcId));
+    if (!svc) return;
+    if (extraServices.find(e => e.id === svc.id)) return;
+    setExtraServices(prev => [...prev, { id: svc.id, service_name: svc.service_name }]);
+    setExtraPickValue('');
+  };
+
+  const removeExtraService = (id) => setExtraServices(prev => prev.filter(e => e.id !== id));
+
   const openTime = (time) => {
     const existing = bookings.find(b => b.time_start === time);
     setActiveTime(time);
     setActiveSlot(existing || null);
+    setEditMode(false);
     setBookForm({ patient_id: '', service_id: '', notes: '' });
+    setExtraServices([]);
+    setExtraPickValue('');
+  };
+
+  const enterEditMode = () => {
+    if (!activeSlot) return;
+    setBookForm({
+      patient_id: String(activeSlot.patient_id || ''),
+      service_id: String(activeSlot.service_id || ''),
+      notes:      activeSlot.notes || '',
+    });
+    // Populate additional services chips from existing slot
+    const extras = (activeSlot.additional_service_ids || []).map(id => {
+      const svc = services.find(s => s.id === id);
+      return svc ? { id: svc.id, service_name: svc.service_name } : null;
+    }).filter(Boolean);
+    setExtraServices(extras);
+    setExtraPickValue('');
+    setEditMode(true);
   };
 
   const handleBook = async () => {
@@ -2973,21 +3010,40 @@ export function SlotScheduler({ user }) {
         method: 'POST',
         headers: getAuthHeader(),
         body: JSON.stringify({
-          date:       selectedDate,
-          time_start: activeTime,
-          service_id: bookForm.service_id ? parseInt(bookForm.service_id) : null,
-          patient_id: parseInt(bookForm.patient_id),
-          notes:      bookForm.notes || '',
+          date:                selectedDate,
+          time_start:          activeTime,
+          service_id:          bookForm.service_id ? parseInt(bookForm.service_id) : null,
+          additional_services: extraServices.map(e => e.id),
+          patient_id:          parseInt(bookForm.patient_id),
+          notes:               bookForm.notes || '',
         }),
       });
       const d = await res.json();
-      if (res.ok) {
-        showMsg('Slot booked successfully!');
-        closeModal();
-        fetchAll();
-      } else {
-        showMsg(d.message || 'Failed to book slot.', 'error');
-      }
+      if (res.ok) { showMsg('Slot booked successfully!'); closeModal(); fetchAll(); }
+      else { showMsg(d.message || 'Failed to book slot.', 'error'); }
+    } catch { showMsg('Network error.', 'error'); }
+    finally { setBookLoading(false); }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!activeSlot) return;
+    setBookLoading(true);
+    try {
+      const body = {
+        edit:                true,
+        service_id:          bookForm.service_id ? parseInt(bookForm.service_id) : null,
+        additional_services: extraServices.map(e => e.id),
+        patient_id:          bookForm.patient_id ? parseInt(bookForm.patient_id) : activeSlot.patient_id,
+        notes:               bookForm.notes || '',
+      };
+      const res = await fetch(`${API_URL}/slots/${activeSlot.id}`, {
+        method: 'PUT',
+        headers: getAuthHeader(),
+        body: JSON.stringify(body),
+      });
+      const d = await res.json();
+      if (res.ok) { showMsg('Slot updated successfully!'); closeModal(); fetchAll(); }
+      else { showMsg(d.message || 'Failed to update slot.', 'error'); }
     } catch { showMsg('Network error.', 'error'); }
     finally { setBookLoading(false); }
   };
@@ -3004,17 +3060,53 @@ export function SlotScheduler({ user }) {
     } catch { showMsg('Network error.', 'error'); }
   };
 
-  const closeModal = () => { setActiveTime(null); setActiveSlot(null); };
+  const closeModal = () => {
+    setActiveTime(null);
+    setActiveSlot(null);
+    setEditMode(false);
+    setExtraServices([]);
+    setExtraPickValue('');
+  };
 
-  const bookedCount   = bookings.filter(b => b.status === 'booked').length;
+  const bookedCount    = bookings.filter(b => b.status === 'booked').length;
   const availableCount = DAY_GRID.length - bookedCount;
+
+  // Reusable additional services picker UI
+  const AdditionalServicesPicker = () => (
+    <div style={{ marginBottom: 14 }}>
+      <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 5, color: '#334155' }}>
+        Additional Services <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional — add more)</span>
+      </label>
+      <select value={extraPickValue}
+        onChange={e => addExtraService(e.target.value)}
+        style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff' }}>
+        <option value="">+ Add another service…</option>
+        {services.filter(s => s.is_active).map(s => (
+          <option key={s.id} value={s.id}>{s.service_name}</option>
+        ))}
+      </select>
+      {extraServices.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          {extraServices.map(e => (
+            <span key={e.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
+              background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe',
+              borderRadius: 20, padding: '3px 10px', fontSize: 12, fontWeight: 500 }}>
+              {e.service_name}
+              <button type="button" onClick={() => removeExtraService(e.id)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#1d4ed8', fontSize: 14, lineHeight: 1, padding: 0 }}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="page-container" style={{ maxWidth: 1100 }}>
       <h2 style={{ marginBottom: 6 }}>🗓 Appointment Slots</h2>
       <p style={{ color: '#64748b', fontSize: 13, marginBottom: 20 }}>
         All time slots for the selected date are shown below. Click any <strong style={{ color: '#15803d' }}>Available</strong> slot
-        to book it for a patient. Click a <strong style={{ color: '#1d4ed8' }}>Booked</strong> slot to view or release it.
+        to book it for a patient. Click a <strong style={{ color: '#1d4ed8' }}>Booked</strong> slot to view, edit or release it.
       </p>
 
       {message.text && (
@@ -3044,7 +3136,7 @@ export function SlotScheduler({ user }) {
       {/* Legend */}
       <div style={{ display: 'flex', gap: 20, marginBottom: 16, fontSize: 12, color: '#64748b', flexWrap: 'wrap' }}>
         <span>🟢 Click green slot → book for patient</span>
-        <span>🔵 Click blue slot → view details / release</span>
+        <span>🔵 Click blue slot → view / edit / release</span>
       </div>
 
       {loading ? (
@@ -3054,6 +3146,7 @@ export function SlotScheduler({ user }) {
           {DAY_GRID.map(time => {
             const slot   = bookings.find(b => b.time_start === time);
             const booked = slot && slot.status === 'booked';
+            const hasExtra = booked && slot.additional_service_names && slot.additional_service_names.length > 0;
             return (
               <div
                 key={time}
@@ -3082,6 +3175,11 @@ export function SlotScheduler({ user }) {
                         🏥 {slot.service_name}
                       </div>
                     )}
+                    {hasExtra && (
+                      <div style={{ fontSize: 10, color: '#6366f1', marginTop: 2 }}>
+                        +{slot.additional_service_names.length} more
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div style={{ fontSize: 11, color: '#15803d', fontWeight: 600, marginTop: 4 }}>✅ Available</div>
@@ -3095,11 +3193,12 @@ export function SlotScheduler({ user }) {
       {/* ── Modal ── */}
       {activeTime && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1000,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={e => { if (e.target === e.currentTarget) closeModal(); }}>
           <div style={{ background: '#fff', borderRadius: 14, padding: '28px 28px 24px',
-            maxWidth: 500, width: '100%', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' }}>
+            maxWidth: 520, width: '100%', boxShadow: '0 12px 40px rgba(0,0,0,0.25)', maxHeight: '90vh', overflowY: 'auto' }}>
 
-            {activeSlot && activeSlot.status === 'booked' ? (
+            {activeSlot && activeSlot.status === 'booked' && !editMode ? (
               /* ── View booked slot ── */
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
@@ -3111,28 +3210,47 @@ export function SlotScheduler({ user }) {
                 </div>
 
                 <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '14px 18px', marginBottom: 22 }}>
-                  <div style={{ display: 'grid', gap: 8 }}>
+                  <div style={{ display: 'grid', gap: 10 }}>
                     <div style={{ fontSize: 14 }}>
                       <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Patient</span><br />
                       <strong style={{ color: '#0f172a' }}>{activeSlot.patient_name}</strong>
                       {activeSlot.patient_pid && <span style={{ color: '#64748b', fontSize: 12 }}> · {activeSlot.patient_pid}</span>}
                     </div>
-                    {activeSlot.service_name && (
+
+                    {(activeSlot.service_name || (activeSlot.additional_service_names || []).length > 0) && (
                       <div style={{ fontSize: 14 }}>
-                        <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Service</span><br />
-                        <strong style={{ color: '#0f172a' }}>{activeSlot.service_name}</strong>
+                        <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Services</span><br />
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
+                          {activeSlot.service_name && (
+                            <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '3px 10px', borderRadius: 20, fontSize: 12, fontWeight: 500 }}>
+                              {activeSlot.service_name}
+                            </span>
+                          )}
+                          {(activeSlot.additional_service_names || []).map((name, i) => (
+                            <span key={i} style={{ background: '#f0fdf4', color: '#15803d', padding: '3px 10px', borderRadius: 20, fontSize: 12, fontWeight: 500 }}>
+                              {name}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     )}
+
                     {activeSlot.notes && (
-                      <div style={{ fontSize: 13, color: '#475569', fontStyle: 'italic' }}>
-                        <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, fontStyle: 'normal' }}>Notes</span><br />
-                        {activeSlot.notes}
+                      <div style={{ fontSize: 13, color: '#475569' }}>
+                        <span style={{ color: '#64748b', fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Notes</span><br />
+                        <em>{activeSlot.notes}</em>
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {(user.role === 'admin' || user.role === 'receptionist' || user.role === 'doctor') && (
+                    <button onClick={enterEditMode}
+                      style={{ padding: '9px 18px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: 6, cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
+                      ✏️ Edit Slot
+                    </button>
+                  )}
                   {(user.role === 'admin' || user.role === 'receptionist') && (
                     <button onClick={() => handleRelease(activeSlot.id)}
                       style={{ padding: '9px 18px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
@@ -3145,6 +3263,68 @@ export function SlotScheduler({ user }) {
                   </button>
                 </div>
               </>
+
+            ) : (activeSlot && editMode) ? (
+              /* ── Edit booked slot ── */
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+                  <div>
+                    <h3 style={{ color: '#0f172a', fontSize: 18, marginBottom: 2 }}>✏️ Edit Slot — {activeTime}</h3>
+                    <p style={{ color: '#64748b', fontSize: 13 }}>{selectedDate}</p>
+                  </div>
+                  <span style={{ background: '#fef9c3', color: '#92400e', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600 }}>Editing</span>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 14 }}>
+                  <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 5, color: '#334155' }}>
+                    Primary Service <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
+                  </label>
+                  <select value={bookForm.service_id}
+                    onChange={e => setBookForm(p => ({ ...p, service_id: e.target.value }))}
+                    style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff' }}>
+                    <option value="">— None —</option>
+                    {services.filter(s => s.is_active).map(s => (
+                      <option key={s.id} value={s.id}>{s.service_name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <AdditionalServicesPicker />
+
+                <div style={{ marginBottom: 14 }}>
+                  <PatientSelect
+                    patients={patients}
+                    value={bookForm.patient_id}
+                    onChange={(dbId) => setBookForm(p => ({ ...p, patient_id: dbId }))}
+                    required
+                    label="Patient *"
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 22 }}>
+                  <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 5, color: '#334155' }}>
+                    Notes <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
+                  </label>
+                  <input type="text" value={bookForm.notes}
+                    onChange={e => setBookForm(p => ({ ...p, notes: e.target.value }))}
+                    placeholder="e.g. first visit, bring reports…"
+                    style={{ width: '100%', padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 14, color: '#0f172a', background: '#fff', boxSizing: 'border-box' }} />
+                </div>
+
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button onClick={handleSaveEdit} disabled={bookLoading}
+                    style={{ padding: '10px 22px', background: bookLoading ? '#94a3b8' : 'var(--primary-color, #2C5F2D)',
+                      color: '#fff', border: 'none', borderRadius: 6, cursor: bookLoading ? 'not-allowed' : 'pointer',
+                      fontWeight: 600, fontSize: 14 }}>
+                    {bookLoading ? 'Saving…' : '💾 Save Changes'}
+                  </button>
+                  <button onClick={() => setEditMode(false)}
+                    style={{ padding: '10px 18px', background: '#f1f5f9', color: '#475569', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 14 }}>
+                    ← Back
+                  </button>
+                </div>
+              </>
+
             ) : (
               /* ── Book available slot ── */
               <>
@@ -3158,7 +3338,7 @@ export function SlotScheduler({ user }) {
 
                 <div className="form-group" style={{ marginBottom: 14 }}>
                   <label style={{ fontWeight: 600, fontSize: 13, display: 'block', marginBottom: 5, color: '#334155' }}>
-                    Service <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
+                    Primary Service <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional)</span>
                   </label>
                   <select value={bookForm.service_id}
                     onChange={e => setBookForm(p => ({ ...p, service_id: e.target.value }))}
@@ -3169,6 +3349,8 @@ export function SlotScheduler({ user }) {
                     ))}
                   </select>
                 </div>
+
+                <AdditionalServicesPicker />
 
                 <div style={{ marginBottom: 14 }}>
                   <PatientSelect

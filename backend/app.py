@@ -599,7 +599,7 @@ def reset_user_password(user_id):
 # Patient Routes
 @app.route('/api/patients', methods=['POST'])
 @token_required
-@role_required(['receptionist', 'admin'])
+@role_required(['receptionist', 'admin', 'doctor'])
 def create_patient():
     """Create a new patient"""
     data = request.get_json()
@@ -902,7 +902,7 @@ def list_services():
 
 @app.route('/api/services', methods=['POST'])
 @token_required
-@role_required(['admin'])
+@role_required(['admin', 'doctor'])
 def create_service():
     """Create a new service"""
     data = request.get_json()
@@ -937,7 +937,7 @@ def create_service():
 
 @app.route('/api/services/<int:service_id>', methods=['PUT'])
 @token_required
-@role_required(['admin'])
+@role_required(['admin', 'doctor'])
 def update_service(service_id):
     """Update service"""
     service = Service.query.get(service_id)
@@ -1300,7 +1300,8 @@ class ServiceSlot(db.Model):
     patient_id  = db.Column(db.Integer, db.ForeignKey('patients.id'), nullable=True)
     created_by  = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     booked_by   = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
-    notes       = db.Column(db.String(500))
+    notes                = db.Column(db.String(500))
+    additional_services  = db.Column(db.Text, nullable=True)   # JSON list of service_ids
     status      = db.Column(db.String(20), default='available')  # available / booked / blocked
     created_at  = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -1308,18 +1309,32 @@ class ServiceSlot(db.Model):
     patient = db.relationship('Patient',  foreign_keys=[patient_id],  backref='slots')
 
     def to_dict(self):
+        # Resolve additional service names
+        additional_names = []
+        additional_ids   = []
+        if self.additional_services:
+            try:
+                additional_ids = json.loads(self.additional_services) or []
+                if additional_ids:
+                    svcs = Service.query.filter(Service.id.in_(additional_ids)).all()
+                    id_map = {s.id: s.service_name for s in svcs}
+                    additional_names = [id_map[i] for i in additional_ids if i in id_map]
+            except Exception:
+                pass
         return {
-            'id':           self.id,
-            'date':         self.date,
-            'time_start':   self.time_start,
-            'service_id':   self.service_id,
-            'service_name': self.service.service_name if self.service else None,
-            'patient_id':   self.patient_id,
-            'patient_name': self.patient.name if self.patient else None,
-            'patient_pid':  self.patient.patient_id if self.patient else None,
-            'notes':        self.notes,
-            'status':       self.status,
-            'created_at':   self.created_at.isoformat(),
+            'id':                       self.id,
+            'date':                     self.date,
+            'time_start':               self.time_start,
+            'service_id':               self.service_id,
+            'service_name':             self.service.service_name if self.service else None,
+            'additional_service_ids':   additional_ids,
+            'additional_service_names': additional_names,
+            'patient_id':               self.patient_id,
+            'patient_name':             self.patient.name if self.patient else None,
+            'patient_pid':              self.patient.patient_id if self.patient else None,
+            'notes':                    self.notes,
+            'status':                   self.status,
+            'created_at':               self.created_at.isoformat(),
         }
 
 
@@ -1369,6 +1384,8 @@ def create_slot():
     patient_id = data.get('patient_id')
     slot.service_id = data.get('service_id')
     slot.notes      = data.get('notes', '')
+    additional = data.get('additional_services')
+    slot.additional_services = json.dumps(additional) if additional else None
     if patient_id:
         slot.patient_id = int(patient_id)
         slot.booked_by  = request.user_db_id
@@ -1400,6 +1417,26 @@ def update_slot(slot_id):
     data   = request.get_json() or {}
     role   = request.user_role
     status = data.get('status', slot.status)
+
+    # Edit mode: update any field without changing status
+    if data.get('edit'):
+        if role not in ('admin', 'receptionist', 'doctor'):
+            return jsonify({'message': 'Insufficient permissions to edit a slot'}), 403
+        if 'service_id' in data:
+            slot.service_id = data['service_id']
+        if 'patient_id' in data:
+            slot.patient_id = data['patient_id']
+        if 'notes' in data:
+            slot.notes = data['notes']
+        if 'additional_services' in data:
+            ads = data['additional_services']
+            slot.additional_services = json.dumps(ads) if ads else None
+        try:
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            return jsonify({'message': f'Database error: {str(exc)}'}), 500
+        return jsonify({'message': 'Slot updated', 'slot': slot.to_dict()}), 200
 
     # Booking: any role
     if status == 'booked':

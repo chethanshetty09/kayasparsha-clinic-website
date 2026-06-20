@@ -18,6 +18,19 @@
     <!-- Dark bg applied before any stylesheet loads — prevents white flash
          and keeps the transparent nav text readable from the very first frame. -->
     <style>html,body,#root{background-color:#060D05;color:#F2EAD8;}</style>
+
+    <!-- Google Analytics 4 — page_view events are sent manually by PageTracker
+         (React Router SPA: navigation doesn't reload the page, so we disable
+         GA's automatic page_view and fire it ourselves on every route change).
+         Set REACT_APP_GA_MEASUREMENT_ID=G-XXXXXXXXXX in your env / Render dashboard. -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=%REACT_APP_GA_MEASUREMENT_ID%"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      // send_page_view: false — PageTracker in App.jsx handles this for the SPA
+      gtag('config', '%REACT_APP_GA_MEASUREMENT_ID%', { send_page_view: false });
+    </script>
   </head>
   <body style="background:#060D05;">
     <noscript>You need to enable JavaScript to view KayaSparsha.</noscript>

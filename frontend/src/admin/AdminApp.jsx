@@ -115,11 +115,11 @@ export default function AdminApp() {
       <div className="app-content">
         {currentPage === 'dashboard'    && <Dashboard user={user} setCurrentPage={goToPage} />}
         {currentPage === 'appointments' && <AppointmentsPage user={user} setCurrentPage={goToPage} />}
-        {currentPage === 'register-patient' && <PatientRegistration user={user} />}
+        {currentPage === 'register-patient' && (user.role === 'doctor' || user.role === 'receptionist' || user.role === 'admin') && <PatientRegistration user={user} />}
         {currentPage === 'medical-form' && (user.role === 'doctor' || user.role === 'admin') && <MedicalForm user={user} />}
         {currentPage === 'prescriptions' && <PrescriptionView user={user} />}
         {currentPage === 'invoices' && (user.role === 'doctor' || user.role === 'receptionist' || user.role === 'admin') && <InvoiceGenerator user={user} />}
-        {currentPage === 'services' && user.role === 'admin' && <ServiceManagement user={user} />}
+        {currentPage === 'services' && (user.role === 'admin' || user.role === 'doctor') && <ServiceManagement user={user} />}
         {currentPage === 'reports' && user.role === 'admin' && <ReportsPage user={user} />}
         {currentPage === 'users' && user.role === 'admin' && <UserManagement user={user} />}
         {currentPage === 'patient-history' && (user.role === 'doctor' || user.role === 'admin') && <PatientHistory user={user} />}

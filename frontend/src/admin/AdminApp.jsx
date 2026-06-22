@@ -23,7 +23,53 @@ import {
   Navbar
 } from './components';
 
-export default function AdminApp() {
+// ── Error Boundary ───────────────────────────────────────────────────────────
+// Catches any runtime crash inside the admin SPA and shows a readable message
+// instead of a completely blank / black screen.
+class AdminErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, info) {
+    console.error('[AdminApp] Uncaught error:', error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{
+          minHeight: '100vh', background: '#f5f5f5', display: 'flex',
+          alignItems: 'center', justifyContent: 'center', flexDirection: 'column',
+          fontFamily: 'sans-serif', color: '#1e293b', padding: 32
+        }}>
+          <div style={{ background: '#fff', borderRadius: 12, padding: '40px 48px', boxShadow: '0 4px 24px rgba(0,0,0,.12)', maxWidth: 500, textAlign: 'center' }}>
+            <div style={{ fontSize: 48, marginBottom: 16 }}>⚠️</div>
+            <h2 style={{ marginBottom: 12, color: '#dc2626' }}>Something went wrong</h2>
+            <p style={{ color: '#64748b', marginBottom: 24, fontSize: 14, lineHeight: 1.6 }}>
+              The admin panel encountered an unexpected error. Please refresh the page. If the problem persists, contact support.
+            </p>
+            <code style={{ display: 'block', background: '#f1f5f9', borderRadius: 6, padding: '10px 14px', fontSize: 12, color: '#475569', wordBreak: 'break-all', marginBottom: 24 }}>
+              {this.state.error && this.state.error.toString()}
+            </code>
+            <button
+              onClick={() => window.location.reload()}
+              style={{ background: '#2C5F2D', color: '#fff', border: 'none', borderRadius: 8, padding: '12px 28px', fontSize: 15, cursor: 'pointer', fontWeight: 600 }}
+            >
+              🔄 Reload Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ── Admin shell ──────────────────────────────────────────────────────────────
+function AdminShell() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState(null);
   const [currentPage, setCurrentPage] = useState('dashboard');
@@ -101,12 +147,30 @@ export default function AdminApp() {
     navigate(urlMap[page] || '/admin/dashboard');
   };
 
+  // Always render on a light background — the body has a dark background
+  // (#060D05) set in index.html for the public site. Use an explicit inline
+  // wrapper so the admin panel is always readable, regardless of which CSS
+  // file loads first.
   if (loading) {
-    return <div className="loading">Loading…</div>;
+    return (
+      <div style={{
+        minHeight: '100vh', background: '#f5f5f5', display: 'flex',
+        alignItems: 'center', justifyContent: 'center',
+        fontSize: 18, color: '#2C5F2D', fontFamily: 'sans-serif'
+      }}>
+        🌿 Loading…
+      </div>
+    );
   }
 
   if (!isAuthenticated) {
-    return <Login onLogin={handleLogin} />;
+    // Wrap Login in a light container so the dark body doesn't bleed through
+    // before the login-container gradient kicks in.
+    return (
+      <div style={{ minHeight: '100vh', background: '#f5f5f5' }}>
+        <Login onLogin={handleLogin} />
+      </div>
+    );
   }
 
   return (
@@ -126,5 +190,14 @@ export default function AdminApp() {
         {currentPage === 'slots' && <SlotScheduler user={user} />}
       </div>
     </div>
+  );
+}
+
+// Wrap the shell in the error boundary so any render crash shows a message
+export default function AdminApp() {
+  return (
+    <AdminErrorBoundary>
+      <AdminShell />
+    </AdminErrorBoundary>
   );
 }

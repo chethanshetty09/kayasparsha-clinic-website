@@ -475,9 +475,16 @@ export function Dashboard({ user, setCurrentPage }) {
         fetch(`${API_URL}/stats`,        { headers: getAuthHeader() }),
         fetch(`${API_URL}/appointments?status=new`, { headers: getAuthHeader() }),
       ]);
+      // If token expired, clear session and reload — login screen will appear
+      if (sRes.status === 401 || aRes.status === 401) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.location.href = '/admin';
+        return;
+      }
       const sData = await sRes.json();
       const aData = await aRes.json();
-      setStats(sData);
+      setStats({ ...sData, recent_patients: sData.recent_patients || [] });
       setEnquiries(aData.appointments || []);
     } catch (e) {
       console.error('Dashboard fetch error', e);

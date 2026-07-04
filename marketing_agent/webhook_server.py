@@ -37,20 +37,29 @@ app = Flask(__name__)
 # ── Signature verification ────────────────────────────────────────────────────
 
 def _verify_meta_signature(request_body: bytes, signature_header: str) -> bool:
-    """Verify that the webhook payload came from Meta."""
+    """
+    Verify that the webhook payload came from Meta using HMAC-SHA256.
+    NEVER skip this in production — an unverified webhook is a security hole.
+    """
     if not config.WHATSAPP_APP_SECRET:
-        return True   # Skip verification in dev if secret not configured
+        # Log a loud warning instead of silently allowing through
+        logger.warning(
+            'WHATSAPP_APP_SECRET not set — webhook signature verification is DISABLED. '
+            'Set this in .env before going to production.'
+        )
+        return True   # Allow only in dev; set the secret in prod
 
     if not signature_header or not signature_header.startswith('sha256='):
+        logger.warning('Missing or malformed X-Hub-Signature-256 header')
         return False
 
     expected = hmac.new(
-        config.WHATSAPP_APP_SECRET.encode(),
+        config.WHATSAPP_APP_SECRET.encode('utf-8'),
         request_body,
         hashlib.sha256,
     ).hexdigest()
 
-    provided = signature_header.split('sha256=')[1]
+    provided = signature_header[len('sha256='):]
     return hmac.compare_digest(expected, provided)
 
 

@@ -7,7 +7,7 @@ about the clinic, treatments, and Ayurvedic principles.
 CLINIC_PROFILE = """
 CLINIC: KayaSparsha Ayurvedic Wellness
 LOCATION: Kengeri Satellite Town, Bangalore – 560060
-DOCTOR: BAMS-qualified Ayurvedic physician (Dr. Kavya)
+DOCTOR: Dr. Shruthi Shetty (BAMS, MD) — Ayurvedic Physician
 HOURS: Monday–Saturday 8am–8pm; Sunday by appointment
 SPECIALITY: Authentic Kerala-style Panchakarma & personalised Ayurvedic care
 

@@ -22,6 +22,7 @@ import {
   SlotScheduler,
   Navbar
 } from './components';
+import MarketingDashboard from './MarketingDashboard';
 
 // ── Error Boundary ───────────────────────────────────────────────────────────
 // Catches any runtime crash inside the admin SPA and shows a readable message
@@ -93,6 +94,7 @@ function AdminShell() {
       users: 'users',
       history: 'patient-history',
       slots: 'slots',
+      marketing: 'marketing',
       login: 'login'
     };
     setCurrentPage(pageMap[sub] || 'dashboard');
@@ -143,6 +145,7 @@ function AdminShell() {
       users: '/admin/users',
       'patient-history': '/admin/history',
       slots: '/admin/slots',
+      marketing: '/admin/marketing',
     };
     navigate(urlMap[page] || '/admin/dashboard');
   };
@@ -188,6 +191,7 @@ function AdminShell() {
         {currentPage === 'users' && user.role === 'admin' && <UserManagement user={user} />}
         {currentPage === 'patient-history' && (user.role === 'doctor' || user.role === 'admin') && <PatientHistory user={user} />}
         {currentPage === 'slots' && <SlotScheduler user={user} />}
+        {currentPage === 'marketing' && (user.role === 'admin' || user.role === 'doctor') && <MarketingDashboard user={user} />}
       </div>
     </div>
   );

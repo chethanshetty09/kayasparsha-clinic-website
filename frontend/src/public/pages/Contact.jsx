@@ -33,7 +33,7 @@ export default function Contact() {
                 <div className="loc-icon">📍</div>
                 <div className="loc-text">
                   <h4>Address</h4>
-                  <p>KayaSparsha Ayurvedic Wellness<br />Kengeri Satellite Town<br />Bangalore – 560060, Karnataka</p>
+                  <p>Kayasparsha Ayurvedic Wellness Center<br />5, 1st Main, Shirke Main Rd, MTS Layout<br />Kengeri Satellite Town, Bengaluru – 560060, Karnataka</p>
                 </div>
               </div>
               <div className="loc-item">

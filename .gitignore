@@ -1,13 +1,20 @@
-# Environment variables
-# backend/.env holds real secrets — never commit it
+# Environment variables — NEVER commit real secrets
 backend/.env
+marketing_agent/.env
 # frontend local overrides
 frontend/.env.local
 frontend/.env.*.local
-# Keep .env.example and .env.production in git (no secrets in those)
+# Keep example/template files in git (no real secrets in those)
 !backend/.env.example
+!marketing_agent/.env.example
 !frontend/.env.production
 !frontend/.env
+
+# Marketing agent — generated images and analytics DB are local only
+marketing_agent/tmp/
+/tmp/kaya_images/
+marketing_analytics.db
+marketing_agent/.env
 
 # Python
 __pycache__/

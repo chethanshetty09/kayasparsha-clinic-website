@@ -6,7 +6,7 @@ import requests
 import time
 import config
 
-BASE = 'https://graph.facebook.com/v18.0'
+BASE = 'https://graph.facebook.com/v21.0'
 
 
 def _headers():

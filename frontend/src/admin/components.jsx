@@ -436,6 +436,10 @@ export function Navbar({ user, onLogout, setCurrentPage }) {
           <button onClick={() => setCurrentPage('services')} className="nav-btn">🏥 Services</button>
         )}
 
+        {(user.role === 'admin' || user.role === 'doctor') && (
+          <button onClick={() => setCurrentPage('marketing')} className="nav-btn">📣 Marketing</button>
+        )}
+
         {user.role === 'admin' && (
           <>
             <button onClick={() => setCurrentPage('reports')} className="nav-btn">Reports</button>

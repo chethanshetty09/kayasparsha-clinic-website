@@ -1,18 +1,36 @@
 # KayaSparsha Marketing Agent — Python dependencies
 # Install: pip install -r requirements.txt
 
-# AI APIs
+# ── AI APIs ──────────────────────────────────────────────────────────────────
 anthropic>=0.28.0
 openai>=1.35.0
 
-# HTTP
+# ── HTTP ─────────────────────────────────────────────────────────────────────
 requests>=2.31.0
 
-# Scheduler
+# ── Scheduler ────────────────────────────────────────────────────────────────
 APScheduler>=3.10.4
+pytz>=2024.1
 
-# Web server (webhook listener)
+# ── Web server (webhook listener) ────────────────────────────────────────────
 flask>=3.0.0
 
-# Utilities
+# ── Utilities ────────────────────────────────────────────────────────────────
 python-dotenv>=1.0.0
+
+# ── Multi-agent orchestrator (new) ───────────────────────────────────────────
+
+# Web research: free DuckDuckGo search (no API key needed)
+# NOTE: the package was renamed from duckduckgo-search → ddgs in 2025
+ddgs>=1.0.0
+
+# Live terminal dashboard
+rich>=13.7.0
+
+# Image processing + video creation
+Pillow>=10.3.0
+imageio>=2.33.0
+imageio-ffmpeg>=0.4.9   # auto-downloads ffmpeg binary for MP4 creation
+
+# Image hosting (optional — uncomment if using Cloudinary)
+# cloudinary>=1.40.0

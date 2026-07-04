@@ -6,7 +6,7 @@ import requests
 import json
 import config
 
-WA_BASE = 'https://graph.facebook.com/v18.0'
+WA_BASE = 'https://graph.facebook.com/v21.0'
 
 
 # ── Send messages ────────────────────────────────────────────────────────────
@@ -237,7 +237,7 @@ def send_appointment_reminder(phone: str, patient_name: str, date: str, time: st
         f"💆 *Treatment:* {treatment}\n\n"
         f"📍 KayaSparsha Wellness, Kengeri Satellite Town, Bangalore\n\n"
         f"Please arrive 10 minutes early. If you need to reschedule, reply to this message.\n\n"
-        f"*– Team KayaSparsha* 🙏"
+        f"*– Dr. Shruthi Shetty & Team KayaSparsha* 🙏"
     )
     return send_whatsapp_message(phone, message)
 
@@ -251,7 +251,7 @@ def send_post_visit_followup(phone: str, patient_name: str, treatment: str):
         f"👉 https://g.page/r/kayasparsha/review\n\n"
         f"Your feedback helps us serve you and others better 🙏\n\n"
         f"For your next appointment, reply *BOOK* or visit kayasparshaclinic.com\n\n"
-        f"*– Dr. Kavya & Team KayaSparsha*"
+        f"*– Dr. Shruthi Shetty & Team KayaSparsha*"
     )
     return send_whatsapp_message(phone, message)
 

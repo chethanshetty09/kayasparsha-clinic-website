@@ -18,6 +18,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 
 // Public site
 import PublicLayout from './public/PublicLayout';
+import RouteMeta from './public/RouteMeta';
 import Home from './public/pages/Home';
 import About from './public/pages/About';
 import Services from './public/pages/Services';
@@ -55,6 +56,8 @@ function PageTracker() {
 function App() {
   return (
     <BrowserRouter>
+      {/* RouteMeta must come before PageTracker so GA4 sees the new title */}
+      <RouteMeta />
       <PageTracker />
       <Routes>
         {/* Public marketing site */}

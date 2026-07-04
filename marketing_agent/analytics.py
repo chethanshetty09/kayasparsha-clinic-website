@@ -140,8 +140,16 @@ def update_post_metrics(post_id: str, impressions: int, reach: int, saves: int, 
 
 # ── Performance analysis (feeds back to content strategy) ───────────────────
 
+_ALLOWED_METRICS = {
+    'revenue_inr', 'reach', 'impressions', 'leads_generated',
+    'bookings', 'saves', 'comments', 'dms_generated',
+}
+
 def get_top_performing_content(metric: str = 'revenue_inr', limit: int = 5) -> list[dict]:
     """Return top posts ranked by a given metric."""
+    # Allowlist check — prevents SQL injection via metric parameter
+    if metric not in _ALLOWED_METRICS:
+        metric = 'revenue_inr'
     conn = get_db()
     rows = conn.execute(
         f"SELECT * FROM posts ORDER BY {metric} DESC LIMIT ?", (limit,)

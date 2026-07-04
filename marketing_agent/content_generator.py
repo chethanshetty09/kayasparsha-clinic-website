@@ -4,6 +4,7 @@ Uses Claude API to generate all marketing content.
 """
 import anthropic
 import json
+import re
 import random
 from datetime import datetime
 from templates.clinic_knowledge import (
@@ -12,6 +13,34 @@ from templates.clinic_knowledge import (
 import config
 
 client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+
+
+def _parse_json_response(text: str) -> dict | list:
+    """
+    Robustly extract and parse JSON from a Claude response.
+    Strips markdown code fences, leading/trailing junk, etc.
+    Raises: ValueError if JSON cannot be parsed after cleanup.
+    """
+    # Remove markdown code fences (```json ... ``` or ``` ... ```)
+    text = re.sub(r'^```(?:json)?\s*', '', text.strip(), flags=re.IGNORECASE)
+    text = re.sub(r'\s*```$', '', text.strip())
+    text = text.strip()
+
+    # Try direct parse first
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # Try to extract the first JSON object or array
+    match = re.search(r'(\{[\s\S]*\}|\[[\s\S]*\])', text)
+    if match:
+        try:
+            return json.loads(match.group(1))
+        except json.JSONDecodeError:
+            pass
+
+    raise ValueError(f'Could not parse JSON from response: {text[:300]}')
 
 
 def _season_context() -> str:
@@ -87,14 +116,10 @@ CAPTION RULES:
     )
 
     text = response.content[0].text.strip()
-    # Strip any accidental markdown code fences
-    if text.startswith('```'):
-        text = text.split('```')[1]
-        if text.startswith('json'):
-            text = text[4:]
-    text = text.strip('`').strip()
-
-    data = json.loads(text)
+    try:
+        data = _parse_json_response(text)
+    except ValueError as e:
+        raise RuntimeError(f'generate_instagram_post: Claude returned invalid JSON — {e}')
 
     # Append location + handle hashtags
     location_tags = '#Kengeri #BangaloreWellness #KayaSparsha'
@@ -157,13 +182,10 @@ Rules: no prices, always warm tone, location {config.CLINIC_CITY} mentioned natu
     )
 
     text = response.content[0].text.strip()
-    if '```' in text:
-        text = text.split('```')[1]
-        if text.startswith('json'):
-            text = text[4:]
-    text = text.strip('`').strip()
-
-    posts = json.loads(text)
+    try:
+        posts = _parse_json_response(text)
+    except ValueError as e:
+        raise RuntimeError(f'generate_weekly_batch: Claude returned invalid JSON — {e}')
     return posts
 
 
@@ -189,8 +211,8 @@ Return JSON:
         max_tokens=400,
         messages=[{'role': 'user', 'content': prompt}]
     )
-    text = response.content[0].text.strip().strip('`').replace('json\n', '').strip()
-    return json.loads(text)
+    text = response.content[0].text.strip()
+    return _parse_json_response(text)
 
 
 def generate_whatsapp_broadcast(topic: str = None) -> dict:
@@ -225,8 +247,8 @@ Return JSON:
         max_tokens=600,
         messages=[{'role': 'user', 'content': prompt}]
     )
-    text = response.content[0].text.strip().strip('`').replace('json\n', '').strip()
-    return json.loads(text)
+    text = response.content[0].text.strip()
+    return _parse_json_response(text)
 
 
 def generate_whatsapp_dm_reply(incoming_message: str, patient_context: dict = None) -> str:
@@ -285,8 +307,8 @@ No prices. Focus on value and seasonal relevance. Professional but warm."""
         max_tokens=400,
         messages=[{'role': 'user', 'content': prompt}]
     )
-    text = response.content[0].text.strip().strip('`').replace('json\n', '').strip()
-    return json.loads(text)
+    text = response.content[0].text.strip()
+    return _parse_json_response(text)
 
 
 def generate_review_response(review_text: str, star_rating: int) -> str:
@@ -300,7 +322,7 @@ Write a warm, genuine response (60–100 words) that:
 - If 4–5 stars: express gratitude, reinforce the treatment mentioned
 - If 1–3 stars: apologise sincerely, offer to resolve, provide contact (9606209376)
 - Always end with an invitation to return
-- Sign off: "– Dr. Kavya & Team KayaSparsha"
+- Sign off: "– Dr. Shruthi Shetty & Team KayaSparsha"
 
 Return ONLY the response text."""
 
@@ -337,5 +359,5 @@ hot = ready to book now, warm = interested but not ready, cold = just browsing""
         max_tokens=200,
         messages=[{'role': 'user', 'content': prompt}]
     )
-    text = response.content[0].text.strip().strip('`').replace('json\n', '').strip()
-    return json.loads(text)
+    text = response.content[0].text.strip()
+    return _parse_json_response(text)

@@ -1780,6 +1780,300 @@ def export_report():
         return jsonify({'message': f'Report generation failed: {str(e)}'}), 500
 
 
+# ====================== MARKETING AGENT INTEGRATION ======================
+# The marketing agent (marketing_agent/) runs on a separate machine and talks
+# to this backend over HTTP:
+#   1. Agent generates a post  → POST /api/marketing/agent/posts  (draft)
+#   2. Admin reviews in /admin → approve / reject / edit caption
+#   3. Agent polls              → GET  /api/marketing/agent/posts?status=approved
+#   4. Agent publishes          → PATCH /api/marketing/agent/posts/<id>
+# Agent endpoints authenticate with the X-Marketing-Key header (MARKETING_API_KEY
+# env var). Admin endpoints use the normal JWT auth.
+
+MARKETING_API_KEY = os.environ.get('MARKETING_API_KEY', '')
+
+MARKETING_POST_STATUSES = (
+    'pending_review', 'approved', 'rejected', 'publishing', 'published', 'failed'
+)
+
+
+class MarketingPost(db.Model):
+    __tablename__ = 'marketing_posts'
+
+    id           = db.Column(db.Integer, primary_key=True)
+    agent_run_id = db.Column(db.Integer)                     # pipeline_run id on the agent side
+    topic        = db.Column(db.String(255))
+    caption      = db.Column(db.Text)                        # Instagram caption
+    hashtags     = db.Column(db.Text)
+    fb_caption   = db.Column(db.Text)
+    story_text   = db.Column(db.Text)
+    image_paths  = db.Column(db.Text)                        # JSON list — local paths on agent machine
+    thumbnails   = db.Column(db.Text)                        # JSON list — base64 data URIs for admin preview
+    status       = db.Column(db.String(32), default='pending_review', index=True)
+    review_note  = db.Column(db.Text)                        # admin feedback (esp. on reject)
+    reviewed_by  = db.Column(db.String(120))
+    reviewed_at  = db.Column(db.DateTime)
+    published_at = db.Column(db.DateTime)
+    publish_result = db.Column(db.Text)                      # JSON from publisher (post ids, permalinks)
+    error        = db.Column(db.Text)
+    created_at   = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self, include_thumbnails=True):
+        d = {
+            'id': self.id,
+            'agent_run_id': self.agent_run_id,
+            'topic': self.topic,
+            'caption': self.caption,
+            'hashtags': self.hashtags,
+            'fb_caption': self.fb_caption,
+            'story_text': self.story_text,
+            'image_paths': json.loads(self.image_paths) if self.image_paths else [],
+            'status': self.status,
+            'review_note': self.review_note,
+            'reviewed_by': self.reviewed_by,
+            'reviewed_at': self.reviewed_at.isoformat() if self.reviewed_at else None,
+            'published_at': self.published_at.isoformat() if self.published_at else None,
+            'publish_result': json.loads(self.publish_result) if self.publish_result else None,
+            'error': self.error,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+        if include_thumbnails:
+            d['thumbnails'] = json.loads(self.thumbnails) if self.thumbnails else []
+        return d
+
+
+class MarketingLog(db.Model):
+    __tablename__ = 'marketing_logs'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    agent      = db.Column(db.String(64))
+    level      = db.Column(db.String(16), default='info')
+    message    = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'agent': self.agent,
+            'level': self.level,
+            'message': self.message,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+def marketing_key_required(f):
+    """Auth decorator for agent-facing marketing endpoints."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not MARKETING_API_KEY:
+            return jsonify({'message': 'Marketing API not configured on server'}), 503
+        if request.headers.get('X-Marketing-Key', '') != MARKETING_API_KEY:
+            return jsonify({'message': 'Invalid marketing API key'}), 401
+        return f(*args, **kwargs)
+    return decorated
+
+
+# ── Agent-facing endpoints (X-Marketing-Key) ──────────────────────────────────
+
+@app.route('/api/marketing/agent/posts', methods=['POST'])
+@marketing_key_required
+def marketing_agent_create_post():
+    data = request.get_json(silent=True) or {}
+    if not data.get('caption'):
+        return jsonify({'message': 'caption is required'}), 400
+    post = MarketingPost(
+        agent_run_id = data.get('agent_run_id'),
+        topic        = (data.get('topic') or '')[:255],
+        caption      = data.get('caption', ''),
+        hashtags     = data.get('hashtags', ''),
+        fb_caption   = data.get('fb_caption', ''),
+        story_text   = data.get('story_text', ''),
+        image_paths  = json.dumps(data.get('image_paths', [])),
+        thumbnails   = json.dumps(data.get('thumbnails', [])),
+        status       = 'pending_review',
+    )
+    db.session.add(post)
+    db.session.commit()
+    return jsonify({'message': 'Draft created', 'post': post.to_dict(include_thumbnails=False)}), 201
+
+
+@app.route('/api/marketing/agent/posts', methods=['GET'])
+@marketing_key_required
+def marketing_agent_list_posts():
+    status = request.args.get('status', 'approved')
+    posts = (MarketingPost.query
+             .filter_by(status=status)
+             .order_by(MarketingPost.id.asc())
+             .limit(20).all())
+    return jsonify({'posts': [p.to_dict(include_thumbnails=False) for p in posts]})
+
+
+@app.route('/api/marketing/agent/posts/<int:post_id>', methods=['PATCH'])
+@marketing_key_required
+def marketing_agent_update_post(post_id):
+    post = MarketingPost.query.get(post_id)
+    if not post:
+        return jsonify({'message': 'Post not found'}), 404
+    data = request.get_json(silent=True) or {}
+    new_status = data.get('status')
+    if new_status:
+        if new_status not in ('publishing', 'published', 'failed'):
+            return jsonify({'message': 'Agent may only set publishing/published/failed'}), 400
+        # Simple claim semantics: only one worker moves approved → publishing
+        if new_status == 'publishing' and post.status != 'approved':
+            return jsonify({'message': f'Post is {post.status}, not approved'}), 409
+        post.status = new_status
+        if new_status == 'published':
+            post.published_at = datetime.utcnow()
+    if 'publish_result' in data:
+        post.publish_result = json.dumps(data['publish_result'])
+    if 'error' in data:
+        post.error = data['error']
+    db.session.commit()
+    return jsonify({'message': 'Updated', 'post': post.to_dict(include_thumbnails=False)})
+
+
+@app.route('/api/marketing/agent/logs', methods=['POST'])
+@marketing_key_required
+def marketing_agent_push_logs():
+    data = request.get_json(silent=True) or {}
+    entries = data.get('logs', [])
+    for e in entries[:100]:
+        db.session.add(MarketingLog(
+            agent   = (e.get('agent') or 'agent')[:64],
+            level   = (e.get('level') or 'info')[:16],
+            message = e.get('message', ''),
+        ))
+    db.session.commit()
+    return jsonify({'message': f'{min(len(entries),100)} log entries saved'}), 201
+
+
+# ── Admin-facing endpoints (JWT) ──────────────────────────────────────────────
+
+@app.route('/api/marketing/posts', methods=['GET'])
+@token_required
+def marketing_list_posts():
+    status = request.args.get('status')
+    q = MarketingPost.query
+    if status:
+        q = q.filter_by(status=status)
+    posts = q.order_by(MarketingPost.id.desc()).limit(int(request.args.get('limit', 50))).all()
+    return jsonify({'posts': [p.to_dict() for p in posts]})
+
+
+@app.route('/api/marketing/posts/<int:post_id>', methods=['PATCH'])
+@token_required
+def marketing_review_post(post_id):
+    post = MarketingPost.query.get(post_id)
+    if not post:
+        return jsonify({'message': 'Post not found'}), 404
+    data = request.get_json(silent=True) or {}
+
+    # Caption/hashtag edits allowed any time before publish
+    if post.status in ('pending_review', 'approved', 'rejected', 'failed'):
+        for field in ('caption', 'hashtags', 'fb_caption', 'story_text'):
+            if field in data:
+                setattr(post, field, data[field])
+
+    action = data.get('action')
+    if action:
+        if action == 'approve' and post.status in ('pending_review', 'rejected', 'failed'):
+            post.status = 'approved'
+            post.error = None
+        elif action == 'reject' and post.status in ('pending_review', 'approved'):
+            post.status = 'rejected'
+        else:
+            return jsonify({'message': f'Cannot {action} a {post.status} post'}), 409
+        post.reviewed_by = (request.user_data.get('name')
+                            or request.user_data.get('username') or 'admin')
+        post.reviewed_at = datetime.utcnow()
+        if 'review_note' in data:
+            post.review_note = data['review_note']
+
+    db.session.commit()
+    return jsonify({'message': 'Saved', 'post': post.to_dict()})
+
+
+@app.route('/api/marketing/logs', methods=['GET'])
+@token_required
+def marketing_list_logs():
+    logs = (MarketingLog.query.order_by(MarketingLog.id.desc())
+            .limit(int(request.args.get('limit', 80))).all())
+    return jsonify({'logs': [l.to_dict() for l in logs]})
+
+
+@app.route('/api/marketing/summary', methods=['GET'])
+@token_required
+def marketing_summary():
+    counts = {s: MarketingPost.query.filter_by(status=s).count()
+              for s in MARKETING_POST_STATUSES}
+    last_log = MarketingLog.query.order_by(MarketingLog.id.desc()).first()
+    last_pub = (MarketingPost.query.filter_by(status='published')
+                .order_by(MarketingPost.published_at.desc()).first())
+    return jsonify({
+        'counts': counts,
+        'total': sum(counts.values()),
+        'last_agent_activity': last_log.created_at.isoformat() if last_log else None,
+        'last_published_at': (last_pub.published_at.isoformat()
+                              if last_pub and last_pub.published_at else None),
+    })
+
+
+# ====================== SEO: robots.txt + sitemap.xml ======================
+# Served by Flask (not the React build) so crawlers always get real files
+# instead of the SPA shell. Must be declared BEFORE the catch-all below.
+
+SITE_URL = 'https://www.kayasparshaclinic.com'
+
+# Public routes → (path, priority, changefreq). Keep in sync with App.jsx.
+PUBLIC_ROUTES = [
+    ('/',           '1.0', 'weekly'),
+    ('/about',      '0.8', 'monthly'),
+    ('/services',   '0.9', 'monthly'),
+    ('/treatments', '0.9', 'monthly'),
+    ('/packages',   '0.8', 'monthly'),
+    ('/doctor',     '0.7', 'monthly'),
+    ('/contact',    '0.8', 'monthly'),
+    ('/enquiry',    '0.6', 'monthly'),
+]
+
+
+@app.route('/robots.txt')
+def robots_txt():
+    body = (
+        'User-agent: *\n'
+        'Allow: /\n'
+        'Disallow: /admin\n'
+        'Disallow: /admin/\n'
+        'Disallow: /api/\n'
+        '\n'
+        f'Sitemap: {SITE_URL}/sitemap.xml\n'
+    )
+    return body, 200, {'Content-Type': 'text/plain; charset=utf-8'}
+
+
+@app.route('/sitemap.xml')
+def sitemap_xml():
+    from datetime import date
+    lastmod = date.today().isoformat()
+    urls = ''.join(
+        '  <url>\n'
+        f'    <loc>{SITE_URL}{path}</loc>\n'
+        f'    <lastmod>{lastmod}</lastmod>\n'
+        f'    <changefreq>{freq}</changefreq>\n'
+        f'    <priority>{prio}</priority>\n'
+        '  </url>\n'
+        for path, prio, freq in PUBLIC_ROUTES
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f'{urls}'
+        '</urlset>\n'
+    )
+    return xml, 200, {'Content-Type': 'application/xml; charset=utf-8'}
+
+
 # ====================== FRONTEND SERVING (catch-all) ======================
 # Serves the built React app for every non-/api path, so:
 #   kayasparshaclinic.com            → public marketing site (React)

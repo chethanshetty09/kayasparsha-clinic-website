@@ -32,6 +32,10 @@ services:
         generateValue: true
       - key: ADMIN_DEFAULT_PASSWORD
         generateValue: true
+      # Shared secret for the marketing agent (marketing_agent/.env must match —
+      # copy the generated value from Render dashboard → Environment)
+      - key: MARKETING_API_KEY
+        generateValue: true
 
       # ── Database (linked to the DB defined above) ────────────
       - key: DATABASE_URL

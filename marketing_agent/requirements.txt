@@ -28,7 +28,7 @@ ddgs>=1.0.0
 rich>=13.7.0
 
 # Image processing + video creation
-Pillow>=10.3.0
+Pillow>=12.2.0
 imageio>=2.33.0
 imageio-ffmpeg>=0.4.9   # auto-downloads ffmpeg binary for MP4 creation
 

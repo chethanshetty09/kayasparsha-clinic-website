@@ -598,7 +598,7 @@ footer {
 .footer-col ul li a { font-size: 13.5px; color: var(--ivory-d); text-decoration: none; transition: color .2s; }
 .footer-col ul li a:hover { color: var(--gold); }
 .footer-bottom {
-  max-width: 1200px; margin: 60px auto 0; padding: 28px 52px 0;
+  max-width: 1200px; margin: 60px auto 0; padding: 28px 260px 0 52px;
   border-top: 1px solid rgba(255,255,255,.04);
   display: flex; justify-content: space-between; align-items: center;
   flex-wrap: wrap; gap: 12px;
@@ -613,6 +613,19 @@ footer {
   font-size: 11px; color: var(--ivory-d); transition: all .2s; cursor: pointer;
 }
 .footer-soc:hover { border-color: var(--gold); color: var(--gold); }
+
+/* WhatsApp — always green to stand out as the primary contact channel */
+.footer-soc-wa {
+  border-color: rgba(37, 211, 102, 0.45);
+  color: #25D366;
+  box-shadow: 0 0 8px rgba(37, 211, 102, 0.18);
+}
+.footer-soc-wa:hover {
+  border-color: #25D366;
+  color: #25D366;
+  box-shadow: 0 0 14px rgba(37, 211, 102, 0.35);
+  transform: scale(1.08);
+}
 
 /* ═══ WHATSAPP ═══ */
 .whatsapp-float {
@@ -830,7 +843,7 @@ footer {
   .about-grid, .doctor-grid, .appt-grid, .location-grid { grid-template-columns: 1fr; }
   .services-grid, .packages-grid, .testi-grid { grid-template-columns: 1fr; }
   .footer-grid { grid-template-columns: 1fr 1fr; padding: 0 24px; }
-  .footer-bottom { padding: 28px 24px 0; }
+  .footer-bottom { padding: 28px 24px 80px; flex-wrap: wrap; gap: 14px; }
   .container { padding: 0 24px; }
   .form-row { grid-template-columns: 1fr; }
   section { padding: 64px 0; }

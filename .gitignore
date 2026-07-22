@@ -15,6 +15,7 @@ marketing_agent/tmp/
 /tmp/kaya_images/
 marketing_analytics.db
 marketing_agent/.env
+marketing_agent/generated_images/
 
 # Python
 __pycache__/

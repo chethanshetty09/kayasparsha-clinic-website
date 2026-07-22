@@ -183,6 +183,12 @@ def publish_approved() -> list[dict]:
                 image_urls  = image_urls,
                 topic       = post.get('topic', ''),
             )
+            # publisher_agent collects per-platform errors instead of raising —
+            # only mark published if at least one platform actually succeeded.
+            if not pub_result.get('published'):
+                errors = '; '.join(pub_result.get('errors', [])) or 'all platforms failed'
+                raise RuntimeError(errors)
+
             clinic_sync.mark_published(post_id, pub_result)
             clinic_sync.push_log('publisher', f'✅ Post #{post_id} published')
             results.append({'post_id': post_id, 'status': 'published'})

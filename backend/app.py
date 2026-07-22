@@ -15,6 +15,28 @@ from functools import wraps
 import uuid
 import json
 
+# ── WhatsApp helper (lazy, never raises) ─────────────────────────────────────
+def _wa():
+    """
+    Return a namespace of WhatsApp send functions.
+    If whatsapp_service is missing or misconfigured every function returns
+    { ok: False } so callers never need try/except.
+    """
+    try:
+        import whatsapp_service as _ws
+        return _ws
+    except Exception as _err:  # pragma: no cover
+        class _Stub:
+            @staticmethod
+            def _noop(**_kw):
+                return {'ok': False, 'error': f'whatsapp_unavailable: {_err}'}
+            send_appointment_confirmation = staticmethod(_noop.__func__)
+            send_slot_booked              = staticmethod(_noop.__func__)
+            send_slot_rescheduled         = staticmethod(_noop.__func__)
+            send_slot_cancelled           = staticmethod(_noop.__func__)
+        return _Stub()
+
+
 # ====================== PATHS ======================
 # Resolve the built React app location so Flask can serve the whole site
 # (public marketing pages AND the /admin clinic software) from one origin.
@@ -1137,12 +1159,30 @@ def update_public_appointment_status(appt_id):
 
     data = request.get_json() or {}
     valid_statuses = ['new', 'contacted', 'booked', 'cancelled']
+
+    old_status = appt.status
+    new_status = data.get('status', appt.status)
+
     if 'status' in data:
-        if data['status'] not in valid_statuses:
+        if new_status not in valid_statuses:
             return jsonify({'message': f'Invalid status. Must be: {", ".join(valid_statuses)}'}), 400
-        appt.status = data['status']
+        appt.status = new_status
 
     db.session.commit()
+
+    # ── WhatsApp: notify patient when enquiry is cancelled ────────────────────
+    if new_status == 'cancelled' and old_status != 'cancelled':
+        try:
+            _wa().send_slot_cancelled(
+                name         = appt.name,
+                phone        = appt.phone,
+                service_name = appt.service or 'Ayurvedic Treatment',
+                date         = '',   # public enquiries have no confirmed slot
+                time         = '',
+            )
+        except Exception:
+            pass  # never block the status update
+
     return jsonify({'message': 'Appointment updated', 'appointment': appt.to_dict()}), 200
 
 
@@ -1399,7 +1439,37 @@ def create_slot():
         db.session.rollback()
         return jsonify({'message': f'Database error: {str(exc)}'}), 500
 
-    return jsonify({'message': 'Slot saved', 'slot': slot.to_dict()}), 201
+    # ── WhatsApp: send booking confirmation when patient is booked at creation ──
+    wa_result = {'ok': False}
+    if slot.status == 'booked' and slot.patient:
+        try:
+            pat = slot.patient
+            svc_name = slot.service.service_name if slot.service else 'Ayurvedic Treatment'
+            add_svcs = []
+            if slot.additional_services:
+                try:
+                    add_ids = json.loads(slot.additional_services) or []
+                    if add_ids:
+                        from backend_models import Service as _S  # noqa
+                        svcs = Service.query.filter(Service.id.in_(add_ids)).all()
+                        add_svcs = [s.service_name for s in svcs]
+                except Exception:
+                    pass
+            wa_result = _wa().send_slot_booked(
+                name                = pat.name,
+                phone               = pat.phone,
+                service_name        = svc_name,
+                date                = slot.date,
+                time                = slot.time_start,
+                additional_services = add_svcs or None,
+                notes               = slot.notes or '',
+            )
+        except Exception as _we:
+            wa_result = {'ok': False, 'error': str(_we)}
+
+    slot_dict = slot.to_dict()
+    slot_dict['whatsapp_sent'] = wa_result.get('ok', False)
+    return jsonify({'message': 'Slot saved', 'slot': slot_dict}), 201
 
 
 @app.route('/api/slots/<int:slot_id>', methods=['PUT'])
@@ -1418,14 +1488,23 @@ def update_slot(slot_id):
     role   = request.user_role
     status = data.get('status', slot.status)
 
-    # Edit mode: update any field without changing status (includes rescheduling)
+    # Capture pre-change state for WhatsApp reschedule message
+    _old_date    = slot.date
+    _old_time    = slot.time_start
+    _old_patient = slot.patient          # Patient ORM object (may be None)
+    _old_svc     = slot.service          # Service ORM object (may be None)
+    _old_status  = slot.status
+
+    # ── Edit mode: update fields without changing status (includes rescheduling) ──
     if data.get('edit'):
         if role not in ('admin', 'receptionist', 'doctor'):
             return jsonify({'message': 'Insufficient permissions to edit a slot'}), 403
-        # Reschedule: check the new date/time isn't already booked by another slot
-        new_date      = data.get('date', slot.date)
-        new_time      = data.get('time_start', slot.time_start)
-        if new_date != slot.date or new_time != slot.time_start:
+
+        new_date = data.get('date', slot.date)
+        new_time = data.get('time_start', slot.time_start)
+        date_or_time_changed = (new_date != slot.date or new_time != slot.time_start)
+
+        if date_or_time_changed:
             conflict = ServiceSlot.query.filter_by(
                 date=new_date, time_start=new_time
             ).filter(ServiceSlot.id != slot_id).first()
@@ -1433,6 +1512,7 @@ def update_slot(slot_id):
                 return jsonify({'message': f'Slot at {new_time} on {new_date} is already booked by another patient'}), 409
             slot.date       = new_date
             slot.time_start = new_time
+
         if 'service_id' in data:
             slot.service_id = data['service_id']
         if 'patient_id' in data:
@@ -1442,14 +1522,36 @@ def update_slot(slot_id):
         if 'additional_services' in data:
             ads = data['additional_services']
             slot.additional_services = json.dumps(ads) if ads else None
+
         try:
             db.session.commit()
         except Exception as exc:
             db.session.rollback()
             return jsonify({'message': f'Database error: {str(exc)}'}), 500
-        return jsonify({'message': 'Slot updated', 'slot': slot.to_dict()}), 200
 
-    # Booking: any role
+        # WhatsApp reschedule — only if a booked slot's date/time changed
+        wa_result = {'ok': False}
+        if date_or_time_changed and _old_status == 'booked' and _old_patient:
+            try:
+                svc_name = (_old_svc.service_name if _old_svc
+                            else (slot.service.service_name if slot.service else 'Ayurvedic Treatment'))
+                wa_result = _wa().send_slot_rescheduled(
+                    name         = _old_patient.name,
+                    phone        = _old_patient.phone,
+                    service_name = svc_name,
+                    old_date     = _old_date,
+                    old_time     = _old_time,
+                    new_date     = slot.date,
+                    new_time     = slot.time_start,
+                )
+            except Exception as _we:
+                wa_result = {'ok': False, 'error': str(_we)}
+
+        slot_dict = slot.to_dict()
+        slot_dict['whatsapp_sent'] = wa_result.get('ok', False)
+        return jsonify({'message': 'Slot updated', 'slot': slot_dict}), 200
+
+    # ── Booking: any role ──────────────────────────────────────────────────────
     if status == 'booked':
         patient_id = data.get('patient_id')
         if not patient_id:
@@ -1462,7 +1564,7 @@ def update_slot(slot_id):
         if data.get('notes') is not None:
             slot.notes = data['notes']
 
-    # Release: admin or receptionist
+    # ── Release / cancel: admin or receptionist ────────────────────────────────
     elif status == 'available':
         if role not in ('admin', 'receptionist', 'doctor'):
             return jsonify({'message': 'Insufficient permissions to release a slot'}), 403
@@ -1471,7 +1573,7 @@ def update_slot(slot_id):
         slot.status     = 'available'
         slot.notes      = data.get('notes', slot.notes or '')
 
-    # Block: admin or doctor
+    # ── Block: admin or doctor ─────────────────────────────────────────────────
     elif status == 'blocked':
         if role not in ('admin', 'doctor'):
             return jsonify({'message': 'Only admin or doctor can block a slot'}), 403
@@ -1488,7 +1590,48 @@ def update_slot(slot_id):
         db.session.rollback()
         return jsonify({'message': f'Database error: {str(exc)}'}), 500
 
-    return jsonify({'message': 'Slot updated', 'slot': slot.to_dict()}), 200
+    # ── WhatsApp post-commit ───────────────────────────────────────────────────
+    wa_result = {'ok': False}
+    try:
+        if status == 'booked' and slot.patient:
+            # Freshly booked slot — send confirmed appointment
+            pat      = slot.patient
+            svc_name = slot.service.service_name if slot.service else 'Ayurvedic Treatment'
+            add_svcs = []
+            if slot.additional_services:
+                try:
+                    add_ids = json.loads(slot.additional_services) or []
+                    if add_ids:
+                        svcs = Service.query.filter(Service.id.in_(add_ids)).all()
+                        add_svcs = [s.service_name for s in svcs]
+                except Exception:
+                    pass
+            wa_result = _wa().send_slot_booked(
+                name                = pat.name,
+                phone               = pat.phone,
+                service_name        = svc_name,
+                date                = slot.date,
+                time                = slot.time_start,
+                additional_services = add_svcs or None,
+                notes               = slot.notes or '',
+            )
+
+        elif status == 'available' and _old_status == 'booked' and _old_patient:
+            # Slot released = appointment cancelled — notify the patient
+            svc_name = _old_svc.service_name if _old_svc else 'Ayurvedic Treatment'
+            wa_result = _wa().send_slot_cancelled(
+                name         = _old_patient.name,
+                phone        = _old_patient.phone,
+                service_name = svc_name,
+                date         = _old_date,
+                time         = _old_time,
+            )
+    except Exception as _we:
+        wa_result = {'ok': False, 'error': str(_we)}
+
+    slot_dict = slot.to_dict()
+    slot_dict['whatsapp_sent'] = wa_result.get('ok', False)
+    return jsonify({'message': 'Slot updated', 'slot': slot_dict}), 200
 
 
 @app.route('/api/slots/<int:slot_id>', methods=['DELETE'])

@@ -14,6 +14,13 @@ from datetime import datetime, timedelta
 from functools import wraps
 import uuid
 import json
+import hmac
+import re
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # ── WhatsApp helper (lazy, never raises) ─────────────────────────────────────
 def _wa():
@@ -53,18 +60,49 @@ app = Flask(
     static_url_path=''
 )
 
+# Render (and most hosts) sit behind a proxy, so trust exactly one
+# X-Forwarded-For hop to get the visitor's real IP for rate limiting.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+
 # Resolve the DB URL first so SQLAlchemy picks up the right engine.
 db_url = os.environ.get('DATABASE_URL', 'sqlite:///kayasprasha_clinic.db')
 # Render serves Postgres URLs with the deprecated `postgres://` scheme
 if db_url.startswith('postgres://'):
     db_url = db_url.replace('postgres://', 'postgresql://', 1)
 
+# ── Secrets ──────────────────────────────────────────────────────────────────
+# Never fall back to a fixed, publicly known key in production: anyone who
+# knows it could forge an admin login token. If the env var is missing in
+# production we refuse to start (Render keeps the previous deploy running).
+_IS_PRODUCTION = os.environ.get('FLASK_ENV', '').lower() == 'production'
+_INSECURE_DEFAULTS = {
+    'dev-secret-key-change-in-production',
+    'jwt-secret-key-change-in-production',
+    'your-super-secret-key-change-in-production-12345',
+    'your-jwt-secret-key-change-in-production-67890',
+}
+
+
+def _secret_from_env(name):
+    value = os.environ.get(name, '').strip()
+    if value and value not in _INSECURE_DEFAULTS:
+        return value
+    if _IS_PRODUCTION:
+        raise RuntimeError(
+            f'{name} is missing or set to an insecure default. '
+            f'Set a long random value for {name} in the Render environment.'
+        )
+    # Local development only: random per-process key (logins reset on restart)
+    print(f'[CONFIG WARNING] {name} not set — using a random development key.')
+    return secrets.token_urlsafe(48)
+
+
 # Configuration
 class Config:
     SQLALCHEMY_DATABASE_URI = db_url
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
-    JWT_SECRET = os.environ.get('JWT_SECRET', 'jwt-secret-key-change-in-production')
+    SECRET_KEY = _secret_from_env('SECRET_KEY')
+    JWT_SECRET = _secret_from_env('JWT_SECRET')
     JWT_ALGORITHM = 'HS256'
     JWT_EXPIRY_HOURS = 24
     TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
@@ -420,13 +458,21 @@ def token_required(f):
             return jsonify({'message': 'Token is missing'}), 401
 
         payload = verify_token(token)
-        if not payload:
+        if not payload or not payload.get('user_id'):
             return jsonify({'message': 'Invalid or expired token'}), 401
 
-        request.user_id = payload['user_id']          # UUID string
-        request.user_db_id = payload['user_data'].get('id')  # integer PK for FK columns
-        request.user_data = payload['user_data']
-        request.user_role = payload['user_data'].get('role')
+        # Re-check the account on every request so a deactivated user, or a
+        # role change made by the admin, takes effect immediately instead of
+        # only when the 24-hour token expires.
+        user = User.query.filter_by(user_id=payload['user_id']).first()
+        if not user or not user.is_active:
+            return jsonify({'message': 'Invalid or expired token'}), 401
+
+        user_data = user.to_dict()
+        request.user_id = user.user_id                # UUID string
+        request.user_db_id = user.id                  # integer PK for FK columns
+        request.user_data = user_data
+        request.user_role = user.role
 
         return f(*args, **kwargs)
 
@@ -443,6 +489,64 @@ def role_required(allowed_roles):
             return f(*args, **kwargs)
         return decorated
     return decorator
+
+
+# ====================== RATE LIMITING ======================
+# Small in-memory limiter (per server worker). Stops password guessing on the
+# staff login and stops bots flooding the public booking / enquiry forms,
+# which would otherwise send WhatsApp messages to arbitrary numbers and fill
+# the patient list with junk records.
+_rate_lock = threading.Lock()
+_rate_hits = defaultdict(deque)
+
+
+def _client_ip():
+    return request.remote_addr or 'unknown'
+
+
+def _rate_limited(bucket, limit, window_seconds, record=True):
+    """Return True if `bucket` has reached `limit` hits in the window."""
+    now = time.monotonic()
+    with _rate_lock:
+        hits = _rate_hits[bucket]
+        while hits and now - hits[0] > window_seconds:
+            hits.popleft()
+        if len(hits) >= limit:
+            return True
+        if record:
+            hits.append(now)
+        # Keep memory bounded if many different IPs show up
+        if len(_rate_hits) > 10000:
+            for key in [k for k, v in _rate_hits.items() if not v]:
+                del _rate_hits[key]
+        return False
+
+
+def _record_hit(bucket):
+    with _rate_lock:
+        _rate_hits[bucket].append(time.monotonic())
+
+
+def _clean_text(value, max_len, single_line=True):
+    """Trim user input, cap its length and (optionally) drop line breaks."""
+    text = (value or '')
+    if not isinstance(text, str):
+        text = str(text)
+    text = text.strip()
+    if single_line:
+        text = re.sub(r'[\r\n\t]+', ' ', text)
+    return text[:max_len]
+
+
+def _valid_phone(phone):
+    digits = re.sub(r'\D', '', phone or '')
+    return 7 <= len(digits) <= 15
+
+
+LOGIN_MAX_FAILURES = 10          # per IP, per 15 minutes
+LOGIN_WINDOW_SECONDS = 15 * 60
+PUBLIC_FORM_LIMIT = 5            # submissions per IP, per 10 minutes
+PUBLIC_FORM_WINDOW_SECONDS = 10 * 60
 
 
 # ====================== API ROUTES ======================
@@ -488,18 +592,23 @@ def register():
 @app.route('/api/auth/login', methods=['POST'])
 def login():
     """Login user — accepts username OR email in the 'email' field."""
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
 
     if not all(key in data for key in ['email', 'password']):
         return jsonify({'message': 'Missing email/username or password'}), 400
 
-    identifier = data['email'].strip()
+    fail_bucket = f'login-fail:{_client_ip()}'
+    if _rate_limited(fail_bucket, LOGIN_MAX_FAILURES, LOGIN_WINDOW_SECONDS, record=False):
+        return jsonify({'message': 'Too many failed login attempts. Please try again in 15 minutes.'}), 429
+
+    identifier = str(data['email']).strip()
     # Try username first, then fall back to email
     user = User.query.filter_by(username=identifier).first()
     if not user:
         user = User.query.filter_by(email=identifier).first()
 
-    if not user or not user.check_password(data['password']):
+    if not user or not user.check_password(str(data['password'])):
+        _record_hit(fail_bucket)
         return jsonify({'message': 'Invalid credentials'}), 401
 
     if not user.is_active:
@@ -1675,15 +1784,19 @@ def public_services():
 @app.route('/api/public/enquiry', methods=['POST'])
 def public_enquiry():
     """Accept a general enquiry from the public website and email it to the clinic."""
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
 
-    name    = (data.get('name') or '').strip()
-    phone   = (data.get('phone') or '').strip()
-    email   = (data.get('email') or '').strip()
-    message = (data.get('message') or '').strip()
+    name    = _clean_text(data.get('name'), 120)
+    phone   = _clean_text(data.get('phone'), 20)
+    email   = _clean_text(data.get('email'), 120)
+    message = _clean_text(data.get('message'), 3000, single_line=False)
 
     if not name or not phone or not message:
         return jsonify({'message': 'name, phone, and message are required'}), 400
+    if not _valid_phone(phone):
+        return jsonify({'message': 'Please enter a valid phone number.'}), 400
+    if _rate_limited(f'enquiry:{_client_ip()}', PUBLIC_FORM_LIMIT, PUBLIC_FORM_WINDOW_SECONDS):
+        return jsonify({'message': 'Too many enquiries from this connection. Please call or WhatsApp us instead.'}), 429
 
     # Compose email body
     body = (
@@ -1734,10 +1847,10 @@ def public_appointment():
             return {'ok': False, 'error': f'whatsapp_unavailable: {_wa_import_err}'}
 
     data = request.get_json(silent=True) or {}
-    name = (data.get('name') or '').strip()
-    phone = (data.get('phone') or '').strip()
-    service_id = (data.get('service_id') or '').strip() or None
-    service_text = (data.get('service') or '').strip()
+    name = _clean_text(data.get('name'), 120)
+    phone = _clean_text(data.get('phone'), 20)
+    service_id = _clean_text(data.get('service_id'), 50) or None
+    service_text = _clean_text(data.get('service'), 200)
 
     # Resolve the service label from catalog if service_id is provided
     service_label = service_text
@@ -1752,9 +1865,13 @@ def public_appointment():
 
     if not name or not phone or not service_label:
         return jsonify({'message': 'Name, phone and service are required.'}), 400
+    if not _valid_phone(phone):
+        return jsonify({'message': 'Please enter a valid phone number.'}), 400
+    if _rate_limited(f'booking:{_client_ip()}', PUBLIC_FORM_LIMIT, PUBLIC_FORM_WINDOW_SECONDS):
+        return jsonify({'message': 'Too many booking requests from this connection. Please call or WhatsApp us instead.'}), 429
 
-    raw_date = (data.get('date') or '').strip() or None
-    raw_time = (data.get('time') or '').strip() or None
+    raw_date = _clean_text(data.get('date'), 10) or None
+    raw_time = _clean_text(data.get('time'), 5) or None
 
     # Combine date + time into a single display string for storage / WhatsApp.
     # e.g. "2026-04-19 at 11:00", "2026-04-19", "11:00", or None.
@@ -1770,11 +1887,11 @@ def public_appointment():
     appt = PublicAppointment(
         name=name,
         phone=phone,
-        email=(data.get('email') or '').strip() or None,
-        service=service_label,
+        email=_clean_text(data.get('email'), 120) or None,
+        service=service_label[:200],
         service_ref_id=service_row.service_id if service_row else None,
         preferred_date=preferred_date,
-        message=(data.get('message') or '').strip() or None,
+        message=_clean_text(data.get('message'), 3000, single_line=False) or None,
     )
     db.session.add(appt)
     db.session.commit()
@@ -1796,7 +1913,7 @@ def public_appointment():
                 patient_id=pat_id,
                 name=name,
                 phone=phone,
-                email=(data.get('email') or '').strip() or None,
+                email=_clean_text(data.get('email'), 120) or None,
             )
             db.session.add(new_patient)
             db.session.commit()
@@ -1820,7 +1937,8 @@ def public_appointment():
     return jsonify({
         'message': 'Appointment request received. We will confirm shortly.',
         'id': appt.id,
-        'patient_id': auto_patient_id,   # KY-ID for the patient record
+        # The patient ID is deliberately NOT returned: anyone could type in a
+        # phone number and learn whether that person is a clinic patient.
         'whatsapp_sent': appt.whatsapp_sent,
         # Expose a hint so the UI can tell the user what to expect
         'whatsapp_hint': (
@@ -2010,7 +2128,8 @@ def marketing_key_required(f):
     def decorated(*args, **kwargs):
         if not MARKETING_API_KEY:
             return jsonify({'message': 'Marketing API not configured on server'}), 503
-        if request.headers.get('X-Marketing-Key', '') != MARKETING_API_KEY:
+        supplied = request.headers.get('X-Marketing-Key', '')
+        if not hmac.compare_digest(supplied.encode(), MARKETING_API_KEY.encode()):
             return jsonify({'message': 'Invalid marketing API key'}), 401
         return f(*args, **kwargs)
     return decorated
@@ -2179,6 +2298,16 @@ PUBLIC_ROUTES = [
     ('/contact',    '0.8', 'monthly'),
     ('/enquiry',    '0.6', 'monthly'),
 ]
+
+
+@app.after_request
+def _security_headers(response):
+    """Basic browser protections for every response."""
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    # Stops other sites embedding the clinic software in a hidden frame
+    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    return response
 
 
 @app.route('/robots.txt')

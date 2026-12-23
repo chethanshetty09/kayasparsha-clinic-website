@@ -77,6 +77,16 @@ function PatientSelect({ patients, value, onChange, disabled, required, label })
 
 // ==================== PRINT HELPERS ====================
 
+// Escape text before putting it into the printable HTML below. Patient names
+// and other fields can come from the public booking form, so without this a
+// visitor could hide script in their "name" that runs when staff print.
+const esc = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
 function printPrescription(rx, patient) {
   const meds = Array.isArray(rx.oral_medications)
     ? rx.oral_medications
@@ -89,7 +99,7 @@ function printPrescription(rx, patient) {
 <html>
 <head>
   <meta charset="utf-8"/>
-  <title>Prescription — ${rx.prescription_id}</title>
+  <title>Prescription — ${esc(rx.prescription_id)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Georgia', serif; color: #1a1a1a; background: #fff; padding: 0; }
@@ -143,16 +153,16 @@ function printPrescription(rx, patient) {
   </div>
 
   <div class="rx-meta">
-    <span><strong>Rx ID:</strong> ${rx.prescription_id}</span>
+    <span><strong>Rx ID:</strong> ${esc(rx.prescription_id)}</span>
     <span><strong>Date:</strong> ${new Date(rx.prescription_date || rx.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })}</span>
   </div>
 
   <div class="patient-box">
-    <div class="field"><span class="label">Patient:</span><span class="val">${patient?.name || rx.patient_name || '—'}</span></div>
-    <div class="field"><span class="label">Patient ID:</span><span class="val">${patient?.patient_id || '—'}</span></div>
-    <div class="field"><span class="label">Age / Sex:</span><span class="val">${patient?.age || rx.patient_age ? `${patient?.age || rx.patient_age} yrs` : '—'} / ${patient?.sex || rx.patient_sex || '—'}</span></div>
-    <div class="field"><span class="label">Phone:</span><span class="val">${patient?.phone || rx.patient_phone || '—'}</span></div>
-    <div class="field"><span class="label">Doctor:</span><span class="val">Dr. ${rx.doctor_name || '—'}</span></div>
+    <div class="field"><span class="label">Patient:</span><span class="val">${esc(patient?.name || rx.patient_name || '—')}</span></div>
+    <div class="field"><span class="label">Patient ID:</span><span class="val">${esc(patient?.patient_id || '—')}</span></div>
+    <div class="field"><span class="label">Age / Sex:</span><span class="val">${patient?.age || rx.patient_age ? `${esc(patient?.age || rx.patient_age)} yrs` : '—'} / ${esc(patient?.sex || rx.patient_sex || '—')}</span></div>
+    <div class="field"><span class="label">Phone:</span><span class="val">${esc(patient?.phone || rx.patient_phone || '—')}</span></div>
+    <div class="field"><span class="label">Doctor:</span><span class="val">Dr. ${esc(rx.doctor_name || '—')}</span></div>
     <div class="field"><span class="label">Visit Date:</span><span class="val">${new Date(rx.prescription_date || rx.created_at).toLocaleDateString('en-IN')}</span></div>
   </div>
 
@@ -160,12 +170,12 @@ function printPrescription(rx, patient) {
 
   ${rx.diagnosis ? `<div class="section">
     <div class="section-title">Diagnosis</div>
-    <div class="diag-box">${rx.diagnosis}</div>
+    <div class="diag-box">${esc(rx.diagnosis)}</div>
   </div>` : ''}
 
   ${rx.treatment_notes ? `<div class="section">
     <div class="section-title">Treatment Plan</div>
-    <div class="advice-text">${rx.treatment_notes}</div>
+    <div class="advice-text">${esc(rx.treatment_notes)}</div>
   </div>` : ''}
 
   ${meds.length > 0 ? `<div class="section">
@@ -177,9 +187,9 @@ function printPrescription(rx, patient) {
           const parts = m.split(/[–—-]/).map(p => p.trim());
           return `<tr>
             <td>${i + 1}</td>
-            <td><strong>${parts[0] || m}</strong></td>
-            <td>${parts[1] || '—'}</td>
-            <td>${parts[2] || (rx.duration_days ? rx.duration_days + ' days' : '—')}</td>
+            <td><strong>${esc(parts[0] || m)}</strong></td>
+            <td>${esc(parts[1] || '—')}</td>
+            <td>${esc(parts[2] || (rx.duration_days ? rx.duration_days + ' days' : '—'))}</td>
           </tr>`;
         }).join('')}
       </tbody>
@@ -189,7 +199,7 @@ function printPrescription(rx, patient) {
   ${therapies.length > 0 ? `<div class="section">
     <div class="section-title">Panchakarma / Therapies</div>
     <ul class="therapy-list">
-      ${therapies.map(t => `<li>${t}</li>`).join('')}
+      ${therapies.map(t => `<li>${esc(t)}</li>`).join('')}
     </ul>
   </div>` : ''}
 
@@ -224,7 +234,7 @@ function printInvoice(inv) {
 <html>
 <head>
   <meta charset="utf-8"/>
-  <title>Invoice — ${inv.invoice_id}</title>
+  <title>Invoice — ${esc(inv.invoice_id)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: Arial, sans-serif; color: #1a1a1a; background: #fff; padding: 0; }
@@ -261,24 +271,24 @@ function printInvoice(inv) {
     </div>
     <div>
       <div class="invoice-title">INVOICE</div>
-      <div class="invoice-id">${inv.invoice_id}</div>
-      <div style="margin-top:8px;text-align:right;"><span class="status-badge">${(inv.payment_status || 'pending').toUpperCase()}</span></div>
+      <div class="invoice-id">${esc(inv.invoice_id)}</div>
+      <div style="margin-top:8px;text-align:right;"><span class="status-badge">${esc((inv.payment_status || 'pending').toUpperCase())}</span></div>
     </div>
   </div>
 
   <div class="meta-row">
     <div class="meta-box">
       <div class="title">Bill To</div>
-      <div class="val">${inv.patient_name || '—'}</div>
-      <div class="sub">${inv.patient_phone || ''}</div>
-      <div class="sub">${inv.patient_email || ''}</div>
-      <div class="sub">${inv.patient_address || ''}</div>
+      <div class="val">${esc(inv.patient_name || '—')}</div>
+      <div class="sub">${esc(inv.patient_phone)}</div>
+      <div class="sub">${esc(inv.patient_email)}</div>
+      <div class="sub">${esc(inv.patient_address)}</div>
     </div>
     <div class="meta-box">
       <div class="title">Invoice Details</div>
       <div class="sub">Date: <strong>${new Date(inv.issued_date || inv.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })}</strong></div>
-      <div class="sub" style="margin-top:4px;">Doctor: ${inv.doctor_name || '—'}</div>
-      <div class="sub" style="margin-top:4px;">Payment: ${inv.payment_method || 'Not specified'}</div>
+      <div class="sub" style="margin-top:4px;">Doctor: ${esc(inv.doctor_name || '—')}</div>
+      <div class="sub" style="margin-top:4px;">Payment: ${esc(inv.payment_method || 'Not specified')}</div>
     </div>
   </div>
 
@@ -296,8 +306,8 @@ function printInvoice(inv) {
       ${items.map((item, i) => `
         <tr>
           <td>${i + 1}</td>
-          <td>${item.service_name || item.description || '—'}</td>
-          <td style="text-align:center;">${item.quantity}</td>
+          <td>${esc(item.service_name || item.description || '—')}</td>
+          <td style="text-align:center;">${esc(item.quantity)}</td>
           <td style="text-align:right;">₹${Number(item.unit_price).toFixed(2)}</td>
           <td style="text-align:right;">₹${Number(item.total_price).toFixed(2)}</td>
         </tr>
